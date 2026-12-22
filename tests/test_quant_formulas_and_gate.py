@@ -1194,3 +1194,130 @@ def test_tv_qsd_realtime_sse_stream_and_no_split_view(monkeypatch):
         assert forbidden not in html
     for required in ("/api/gold/stream", "connectLiveStream", "applyLiveBarUpdate", "barCountdownBadge", "#089981", "#F23645"):
         assert required in html
+
+
+def test_ml_explainability_retrain_and_right_rail_ui(monkeypatch, tmp_path):
+    """Kiểm tra giải thích 34 đặc trưng ML, tự học Walk-Forward chống học vẹt, API /api/gold/ml_retrain và UI bỏ Bản tin."""
+    import json
+    import os
+    import threading
+    from http.server import ThreadingHTTPServer
+    import requests
+    import config
+    import dashboard_server as ds
+    from ai_engine.ml_signal_strategy import (
+        compute_ml_forward_stats,
+        get_ml_learning_history,
+        load_or_train_live_ml_signal_bundle,
+        predict_ml_signal_snapshot,
+        retrain_live_ml_signal_bundle,
+    )
+
+    idx = pd.date_range("2025-10-01 00:00", periods=320, freq="15min")
+    t = np.arange(len(idx), dtype=float)
+    close = 3450.0 + 0.08 * t + 8.0 * np.sin(2.0 * np.pi * t / 24.0)
+    open_p = np.roll(close, 1)
+    open_p[0] = close[0]
+    live_df = pd.DataFrame(
+        {
+            "open": open_p,
+            "high": np.maximum(open_p, close) + 2.5,
+            "low": np.minimum(open_p, close) - 2.5,
+            "close": close,
+            "volume": 120.0,
+        },
+        index=idx,
+    )
+
+    bundle = load_or_train_live_ml_signal_bundle()
+    snap = predict_ml_signal_snapshot(live_df, use_closed_bar_only=True, signal_bundle=bundle)
+    assert len(snap["ml_top_drivers"]) == 6
+    assert all("label" in d and "buy_impact_r" in d and "sell_impact_r" in d for d in snap["ml_top_drivers"])
+    assert "decision_reason" in snap["ml_checklist"] and snap["ml_checklist"]["decision_reason"]
+
+    # Tạo bản CSV mẫu tạm & chạy retrain Walk-Forward vào tmp_path (không đè file thật)
+    csv_idx = pd.date_range("2025-07-01 00:00", periods=2200, freq="15min")
+    tc = np.arange(len(csv_idx), dtype=float)
+    c_csv = 3350.0 + 0.05 * tc + 12.0 * np.sin(2.0 * np.pi * tc / 32.0)
+    o_csv = np.roll(c_csv, 1)
+    o_csv[0] = c_csv[0]
+    raw_csv = pd.DataFrame(
+        {
+            "open_time": (csv_idx - pd.Timedelta(hours=5)).strftime("%Y-%m-%d %H:%M:%S"),
+            "open": o_csv,
+            "high": np.maximum(o_csv, c_csv) + 3.0,
+            "low": np.minimum(o_csv, c_csv) - 3.0,
+            "close": c_csv,
+            "volume": 100.0,
+        }
+    )
+    csv_file = tmp_path / "sample_gold.csv"
+    raw_csv.to_csv(csv_file, index=False)
+    model_out = tmp_path / "live_ml.joblib"
+    log_out = tmp_path / "ml_learn.jsonl"
+    res = retrain_live_ml_signal_bundle(
+        live_frame=live_df,
+        csv_path=str(csv_file),
+        save_path=str(model_out),
+        log_path=str(log_out),
+        source_label="TEST_TV",
+    )
+    assert res["ok"] is True
+    assert res["metrics"]["live_bars_merged"] == len(live_df) - 1
+    hist = get_ml_learning_history(log_path=str(log_out), limit=5)
+    assert len(hist) == 1 and hist[0]["source"] == "TEST_TV"
+
+    ledger_out = tmp_path / "paper_sim.jsonl"
+    ledger_out.write_text(
+        json.dumps({"event_type": "FORWARD_CLOSE", "strategy": "ML_SIGNAL", "net_pnl_usd": 45.0, "r_multiple": 1.2}) + "\n"
+        + json.dumps({"event_type": "FORWARD_CLOSE", "strategy": "ML_SIGNAL", "net_pnl_usd": -25.0, "r_multiple": -0.8}) + "\n",
+        encoding="utf-8",
+    )
+    fwd = compute_ml_forward_stats(ledger_path=str(ledger_out))
+    assert fwd["total"] == 2 and fwd["wins"] == 1 and fwd["losses"] == 1 and fwd["net_pnl_usd"] == 20.0
+
+    monkeypatch.setattr(config, "DASHBOARD_API_TOKEN", "ml-tok-9")
+    monkeypatch.setattr(ds, "fetch_live_gold_m15", lambda source="TV_FX_IDC", limit=1200: (live_df, "Mock TV"))
+    monkeypatch.setattr(
+        ds,
+        "retrain_live_ml_signal_bundle",
+        lambda live_frame=None, source_label="": {
+            "ok": True,
+            "approved": True,
+            "saved": True,
+            "reason": "Mock retrain passed",
+            "log_entry": {"trained_at": "2026-12-22T14:00:00Z", "approved": True},
+            "metrics": {"train_rows": 5000, "oos_buy_corr": 0.12, "oos_sell_corr": 0.09},
+        },
+    )
+    monkeypatch.setattr(ds, "get_ml_learning_history", lambda limit=8: [{"trained_at": "2026-12-22T14:00:00Z", "approved": True}])
+    monkeypatch.setattr(ds, "compute_ml_forward_stats", lambda: {"total": 2, "wins": 1, "losses": 1, "win_rate": 50.0, "net_r": 0.4})
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), ds.DashboardHandler)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        st = requests.get(f"http://127.0.0.1:{port}/api/gold/ml_status", timeout=5).json()
+        assert st["ok"] is True and st["ml_forward_stats"]["total"] == 2
+
+        unauth = requests.post(f"http://127.0.0.1:{port}/api/gold/ml_retrain", json={"source": "TV_FX_IDC"}, timeout=5)
+        assert unauth.status_code == 401
+
+        auth_res = requests.post(
+            f"http://127.0.0.1:{port}/api/gold/ml_retrain",
+            headers={"X-API-Token": "ml-tok-9"},
+            json={"source": "TV_FX_IDC"},
+            timeout=5,
+        ).json()
+        assert auth_res["ok"] is True and auth_res["approved"] is True
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    index_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dashboard", "index.html")
+    with open(index_path, "r", encoding="utf-8") as f:
+        html = f.read()
+    for forbidden in ("briefingPanelCard", "briefingBox", "copyBriefingBtn", "Bản Tin Quant"):
+        assert forbidden not in html
+    for required in ("mlAnalysisPanelCard", "retrainMlBtn", "mlDriversBody", "mlDecisionBanner", "/api/gold/ml_retrain", "renderMlAnalysisPanel"):
+        assert required in html

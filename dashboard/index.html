@@ -278,7 +278,7 @@
 
       .main-layout {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) 410px;
+        grid-template-columns: minmax(0, 1fr) 435px;
         gap: 12px;
         align-items: start;
       }
@@ -475,26 +475,74 @@
         gap: 6px;
         flex-wrap: wrap;
         align-items: center;
-        margin-bottom: 10px;
-        padding: 8px;
+        margin: 8px 0;
+        padding: 7px 10px;
         background: var(--surface-inset);
-        border: 1px solid var(--border);
         border-radius: 8px;
       }
 
-      pre.briefing-box {
+      .ml-score-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+
+      .ml-score-tile {
         background: var(--surface-inset);
-        border: 1px solid var(--border);
-        border-radius: 8px;
-        padding: 11px;
-        font-family: "Consolas", "Monaco", monospace;
-        font-size: 0.76rem;
-        line-height: 1.48;
-        color: #cbd5e1;
-        white-space: pre-wrap;
-        max-height: 235px;
-        overflow-y: auto;
-        margin: 0;
+        border-radius: 7px;
+        padding: 8px 10px;
+        min-width: 0;
+      }
+
+      .ml-score-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 6px;
+        font-size: 0.78rem;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .ml-meter-track {
+        height: 5px;
+        border-radius: 999px;
+        background: rgba(148, 163, 184, 0.16);
+        overflow: hidden;
+        margin-top: 6px;
+      }
+
+      .ml-meter-fill {
+        height: 100%;
+        border-radius: 999px;
+        transition: width 0.25s ease;
+      }
+
+      .ml-gates-row {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-bottom: 8px;
+      }
+
+      .ml-reason-banner {
+        font-size: 0.78rem;
+        line-height: 1.42;
+        color: #dbeafe;
+        background: var(--surface-inset);
+        border-radius: 7px;
+        padding: 8px 10px;
+        margin-bottom: 8px;
+      }
+
+      .ml-learn-box {
+        border-top: 1px solid var(--border);
+        margin-top: 8px;
+        padding-top: 8px;
+        font-size: 0.77rem;
+        line-height: 1.45;
+        color: var(--muted);
       }
 
       .studio-drawer {
@@ -729,7 +777,7 @@
           <label class="mod-toggle"><input type="checkbox" id="modKpiChk" checked /> Thanh 6 KPI</label>
           <label class="mod-toggle"><input type="checkbox" id="modStudioChk" checked /> Studio Code Chỉ Báo</label>
           <label class="mod-toggle"><input type="checkbox" id="modSrChk" checked /> Bản Đồ Cản S/R</label>
-          <label class="mod-toggle"><input type="checkbox" id="modBriefingChk" checked /> Bản Tin &amp; Lệnh MT5</label>
+          <label class="mod-toggle"><input type="checkbox" id="modMlChk" checked /> Phân Tích &amp; Tự Học ML</label>
           <label class="mod-toggle"><input type="checkbox" id="modOpsChk" checked /> Bảng Chiến Lược / Forward / 24h</label>
           <button id="resetLayoutModulesBtn" style="padding:4px 9px;">Khôi phục mặc định</button>
         </div>
@@ -945,30 +993,58 @@
             </div>
           </div>
 
-          <div class="panel" id="briefingPanelCard">
+          <div class="panel" id="mlAnalysisPanelCard">
             <h2>
-              <span>Bản Tin Quant &amp; MT5 Demo</span>
-              <div style="display:flex; gap:5px; flex-wrap:wrap;">
-                <button id="copyBriefingBtn">Copy</button>
-                <button class="primary" id="sendTelegramBtn">Gửi TG</button>
-                <button id="testTelegramBtn" title="Gửi tin nhắn Ping Test Telegram + trạng thái hiện tại">Test TG</button>
+              <span>Phân Tích &amp; Tự Học ML (34F)</span>
+              <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                <span id="mlActionBadge" class="pill">WAIT</span>
+                <button class="primary" id="retrainMlBtn" title="Cho bot ML tự học cập nhật trên dữ liệu CSV + nến Live mới nhất (kiểm định Walk-Forward chống học vẹt)">Tự Học Live</button>
               </div>
             </h2>
 
-            <div class="mt5-exec-bar">
-              <select id="mt5OrderTypeSelect" title="Kiểu lệnh MT5: MARKET, LIMIT hoặc STOP">
-                <option value="MARKET" selected>MARKET</option>
-                <option value="LIMIT">LIMIT</option>
-                <option value="STOP">STOP</option>
-              </select>
-              <input id="mt5PendingPriceInput" type="number" step="0.1" placeholder="Giá chờ..." style="width:92px; display:none;" />
-              <button class="live-on" id="mt5BuyBtn">BUY MT5</button>
-              <button class="btn-sell" id="mt5SellBtn">SELL MT5</button>
-              <button id="mt5SyncTrailBtn" title="Đồng bộ BE (+1.0R) & Trailing SL">Sync Trail</button>
+            <div class="ml-score-row" id="mlScoreRow">
+              <div class="ml-score-tile">
+                <div class="ml-score-head">
+                  <span class="positive">Kỳ vọng BUY</span>
+                  <span id="mlBuyScoreTxt">--</span>
+                </div>
+                <div class="ml-meter-track"><div id="mlBuyMeter" class="ml-meter-fill" style="width:0%; background:#089981;"></div></div>
+              </div>
+              <div class="ml-score-tile">
+                <div class="ml-score-head">
+                  <span class="negative">Kỳ vọng SELL</span>
+                  <span id="mlSellScoreTxt">--</span>
+                </div>
+                <div class="ml-meter-track"><div id="mlSellMeter" class="ml-meter-fill" style="width:0%; background:#F23645;"></div></div>
+              </div>
             </div>
 
-            <pre id="briefingBox" class="briefing-box">Đang tải bản tin phân tích...</pre>
-            <div id="telegramStatus" class="muted" style="margin-top:8px;"></div>
+            <div class="ml-gates-row" id="mlGatesRow">
+              <span id="mlGateSessionPill" class="pill">Phiên: --</span>
+              <span id="mlGateVolPill" class="pill">Vol ML: --</span>
+              <span id="mlGateEdgePill" class="pill">Edge R: --</span>
+            </div>
+
+            <div id="mlDecisionBanner" class="ml-reason-banner">Đang phân tích 34 đặc trưng M15 / H1 / H4...</div>
+
+            <div class="table-wrap">
+              <table class="sr-table">
+                <thead>
+                  <tr>
+                    <th>Đặc trưng tác động mạnh</th>
+                    <th style="width:68px; text-align:right;">Giá trị</th>
+                    <th style="width:94px; text-align:right;">Đóng góp R</th>
+                  </tr>
+                </thead>
+                <tbody id="mlDriversBody"></tbody>
+              </table>
+            </div>
+
+            <div class="ml-learn-box">
+              <div id="mlLearningMeta">Đang tải thông số huấn luyện &amp; độ chính xác OOS...</div>
+              <div id="mlRetrainStatus" style="margin-top:4px; color:#93c5fd;"></div>
+              <div id="mlHistoryList" style="margin-top:6px;"></div>
+            </div>
           </div>
         </aside>
       </div>
@@ -991,6 +1067,19 @@
         <div id="ops-signals" class="ops-pane active">
           <div id="signalsPanelTitle" class="muted" style="margin-bottom:6px; font-weight:600;">Tín Hiệu Chiến Lược (Bấm vào dòng để vẽ Entry / SL / TP lên Biểu đồ Bot AI)</div>
           <div id="backtestSummaryBanner" class="muted" style="margin-bottom:8px;">Đang tải kết quả kiểm định 2 năm (2024 IS / 2025 OOS)...</div>
+          <div class="mt5-exec-bar">
+            <span class="muted" style="font-weight:600;">Thực thi MT5 Demo:</span>
+            <select id="mt5OrderTypeSelect" title="Kiểu lệnh MT5: MARKET, LIMIT hoặc STOP">
+              <option value="MARKET" selected>MARKET</option>
+              <option value="LIMIT">LIMIT</option>
+              <option value="STOP">STOP</option>
+            </select>
+            <input id="mt5PendingPriceInput" type="number" step="0.1" placeholder="Giá chờ..." style="width:96px; display:none;" />
+            <button class="live-on" id="mt5BuyBtn">BUY MT5</button>
+            <button class="btn-sell" id="mt5SellBtn">SELL MT5</button>
+            <button id="mt5SyncTrailBtn" title="Đồng bộ BE (+1.0R) & Trailing SL">Sync Trail</button>
+            <span id="telegramStatus" class="muted" style="margin-left:auto;"></span>
+          </div>
           <div class="table-wrap">
             <table>
               <thead>
@@ -1037,10 +1126,14 @@
         <div id="ops-notify" class="ops-pane">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
             <span id="notifyPermBadge" class="muted">Trình duyệt: --</span>
-            <button id="testWebNotifyBtn">Thử Chuông &amp; Popup</button>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button id="testWebNotifyBtn">Thử Chuông &amp; Popup</button>
+              <button id="testTelegramBtn" title="Gửi tin nhắn Ping Test Telegram + trạng thái hiện tại">Test Telegram</button>
+              <button class="primary" id="sendTelegramBtn" title="Gửi báo cáo tín hiệu & mức cản hiện tại sang Telegram">Gửi Báo Cáo TG</button>
+            </div>
           </div>
           <div id="notifyFeedEmpty" class="muted" style="margin-bottom:8px;">
-            Chưa có sự kiện thông báo mới. Bấm "Thử Chuông &amp; Popup" ở trên hoặc "Test TG" ở góc phải để kiểm tra ngay.
+            Chưa có sự kiện thông báo mới. Bấm "Thử Chuông &amp; Popup" hoặc "Test Telegram" ở trên để kiểm tra ngay.
           </div>
           <div id="notifyFeedList" style="display:flex; flex-direction:column; gap:6px; max-height:240px; overflow-y:auto;"></div>
         </div>
@@ -2129,6 +2222,102 @@
           mlEl.textContent = 'N/A';
           mlSub.textContent = ml.error || 'Chưa đủ dữ liệu ML';
         }
+        renderMlAnalysisPanel(data);
+      }
+
+      function renderMlAnalysisPanel(data) {
+        const ml = (data && data.ml_forecast) || {};
+        const badge = document.getElementById('mlActionBadge');
+        const buyTxt = document.getElementById('mlBuyScoreTxt');
+        const sellTxt = document.getElementById('mlSellScoreTxt');
+        const buyMeter = document.getElementById('mlBuyMeter');
+        const sellMeter = document.getElementById('mlSellMeter');
+        const sessPill = document.getElementById('mlGateSessionPill');
+        const volPill = document.getElementById('mlGateVolPill');
+        const edgePill = document.getElementById('mlGateEdgePill');
+        const reasonEl = document.getElementById('mlDecisionBanner');
+        const drvBody = document.getElementById('mlDriversBody');
+        const metaEl = document.getElementById('mlLearningMeta');
+        const histEl = document.getElementById('mlHistoryList');
+        if (!badge || !drvBody) return;
+
+        if (ml.error || ml.ml_pred_r_buy === undefined) {
+          badge.textContent = 'N/A';
+          badge.className = 'pill';
+          if (reasonEl) reasonEl.textContent = ml.error || 'Chưa đủ dữ liệu nến để phân tích ML.';
+          drvBody.innerHTML = '<tr><td colspan="3" class="muted">Không có dữ liệu đặc trưng.</td></tr>';
+          return;
+        }
+
+        const act = ml.ml_signal_action || 'WAIT';
+        badge.textContent = act;
+        badge.className = 'pill ' + (act === 'BUY' ? 'pill-s' : act === 'SELL' ? 'pill-r' : 'pill-t');
+
+        const rb = Number(ml.ml_pred_r_buy || 0);
+        const rs = Number(ml.ml_pred_r_sell || 0);
+        if (buyTxt) buyTxt.textContent = `${rb >= 0 ? '+' : ''}${rb.toFixed(3)}R`;
+        if (sellTxt) sellTxt.textContent = `${rs >= 0 ? '+' : ''}${rs.toFixed(3)}R`;
+        const toPct = (val) => Math.max(0, Math.min(100, Math.round((Math.max(0, val) / 0.25) * 100)));
+        if (buyMeter) buyMeter.style.width = `${toPct(rb)}%`;
+        if (sellMeter) sellMeter.style.width = `${toPct(rs)}%`;
+
+        const ck = ml.ml_checklist || {};
+        if (sessPill) {
+          sessPill.textContent = ck.session_ok ? 'Phiên: ĐẠT (14h–01h VN)' : 'Phiên: NGOÀI GIỜ';
+          sessPill.className = 'pill ' + (ck.session_ok ? 'pill-s' : 'pill-t');
+        }
+        if (volPill) {
+          const atrVal = ck.pred_range_atr !== null && ck.pred_range_atr !== undefined ? `${ck.pred_range_atr}x ATR` : '--';
+          volPill.textContent = ck.vol_ok ? `Vol ML: ${atrVal}` : `Vol hẹp: ${atrVal}`;
+          volPill.className = 'pill ' + (ck.vol_ok ? 'pill-s' : 'pill-r');
+        }
+        if (edgePill) {
+          edgePill.textContent = ck.edge_ok ? `Edge: ĐẠT (${ck.edge_gap ?? 0}R)` : `Edge: ${ck.edge_gap ?? 0}R (<0.05R)`;
+          edgePill.className = 'pill ' + (ck.edge_ok ? 'pill-s' : 'pill-t');
+        }
+        if (reasonEl) {
+          reasonEl.textContent = ck.decision_reason || 'Đang theo dõi nến đóng M15...';
+        }
+
+        const drivers = ml.ml_top_drivers || [];
+        if (!drivers.length) {
+          drvBody.innerHTML = '<tr><td colspan="3" class="muted">Đang trích xuất 34 đặc trưng M15/H1/H4...</td></tr>';
+        } else {
+          drvBody.innerHTML = drivers.map((d) => {
+            const targetImp = act === 'SELL' ? Number(d.sell_impact_r || 0) : (act === 'BUY' ? Number(d.buy_impact_r || 0) : (Math.abs(d.buy_impact_r) >= Math.abs(d.sell_impact_r) ? Number(d.buy_impact_r || 0) : Number(d.sell_impact_r || 0)));
+            const dirTag = act === 'WAIT' ? (Math.abs(d.buy_impact_r) >= Math.abs(d.sell_impact_r) ? 'B ' : 'S ') : '';
+            const cls = targetImp >= 0 ? 'positive' : 'negative';
+            return `
+              <tr>
+                <td>${escapeHtml(d.label || d.feature)}</td>
+                <td style="text-align:right; font-variant-numeric:tabular-nums;" class="muted">${Number(d.value).toFixed(2)}</td>
+                <td style="text-align:right; font-variant-numeric:tabular-nums;" class="${cls}">${dirTag}${targetImp >= 0 ? '+' : ''}${targetImp.toFixed(3)}R</td>
+              </tr>`;
+          }).join('');
+        }
+
+        const sigM = ml.ml_signal_metrics || {};
+        const fwd = ml.ml_forward_stats || {};
+        const trainedVn = ml.signal_trained_at ? formatVnTime(ml.signal_trained_at) + ' VN' : 'Chưa rõ';
+        if (metaEl) {
+          metaEl.innerHTML =
+            `<strong>Model ${escapeHtml(ml.signal_model_version || 'ML_V1')}</strong> • Học lần cuối: ${escapeHtml(trainedVn)}<br/>` +
+            `Tập học: <strong>${Number(sigM.train_rows || 0).toLocaleString()}</strong> mẫu (Purge &lt; ${escapeHtml(sigM.purge_cutoff || '--')}) • ` +
+            `OOS Corr: BUY <strong>${sigM.oos_buy_corr ?? '--'}</strong> / SELL <strong>${sigM.oos_sell_corr ?? '--'}</strong><br/>` +
+            `Forward thực tế ML: <strong>${fwd.wins ?? 0}W / ${fwd.losses ?? 0}L</strong> (${fwd.win_rate ?? 0}%, Net ${Number(fwd.net_r || 0) >= 0 ? '+' : ''}${Number(fwd.net_r || 0).toFixed(2)}R)`;
+        }
+
+        const hist = ml.learning_history || [];
+        if (histEl) {
+          if (!hist.length) {
+            histEl.innerHTML = '<span class="muted">Chưa có phiên "Tự Học Live" thủ công nào — bấm "Tự Học Live" để cập nhật thêm nến TradingView 2026.</span>';
+          } else {
+            histEl.innerHTML = hist.slice(0, 3).map((h) => {
+              const st = h.approved ? '<span class="positive">ĐẠT OOS</span>' : '<span class="negative">GIỮ CŨ</span>';
+              return `<div>• ${escapeHtml(formatVnTime(h.trained_at))} VN: +${h.live_bars_merged} nến live (${Number(h.train_rows || 0).toLocaleString()} mẫu) • Corr B=${h.oos_buy_corr}/S=${h.oos_sell_corr} → ${st}</div>`;
+            }).join('');
+          }
+        }
       }
 
       function renderTestSignalLoopUi() {
@@ -2556,7 +2745,6 @@
             if ((data.trades || []).length) firstLoad = false;
           }
 
-          document.getElementById('briefingBox').textContent = data.briefing.text;
           latestBriefingPlans = data.briefing;
 
           // Render Thống kê 24 khung giờ biến động (dễ hiểu cho người giao dịch)
@@ -2608,7 +2796,8 @@
         } catch (err) {
           if (err.name === 'AbortError') return;
           console.error(err);
-          document.getElementById('briefingBox').textContent = 'Lỗi tải dữ liệu biểu đồ: ' + err.message;
+          const subEl = document.getElementById('sourceSubtitle');
+          if (subEl) subEl.textContent = 'Lỗi tải dữ liệu biểu đồ: ' + err.message;
         }
       }
 
@@ -2880,12 +3069,6 @@
         document.getElementById('selectedTradeLabel').textContent = 'Bấm vào 1 lệnh bên dưới để vẽ vạch Entry / SL / TP lên Biểu đồ Bot AI';
       });
 
-      document.getElementById('copyBriefingBtn').addEventListener('click', () => {
-        const text = document.getElementById('briefingBox').textContent;
-        navigator.clipboard.writeText(text);
-        document.getElementById('telegramStatus').textContent = 'Đã copy bản tin vào clipboard!';
-      });
-
       async function postJsonWithOptionalToken(url, payload, promptMsg) {
         const doPost = (token) => {
           const headers = { 'Content-Type': 'application/json' };
@@ -2919,18 +3102,63 @@
         }
       });
 
+      document.getElementById('retrainMlBtn')?.addEventListener('click', async () => {
+        const btn = document.getElementById('retrainMlBtn');
+        const stEl = document.getElementById('mlRetrainStatus');
+        if (!btn || !stEl) return;
+        btn.disabled = true;
+        stEl.className = 'neutral';
+        stEl.textContent = 'Đang nạp CSV + 1.200 nến Live TradingView & kiểm định Walk-Forward...';
+        try {
+          const source = document.getElementById('sourceSelect')?.value || 'TV_FX_IDC';
+          const res = await postJsonWithOptionalToken(
+            '/api/gold/ml_retrain',
+            { source },
+            'Server đang bật DASHBOARD_API_TOKEN. Nhập token để chạy Tự Học Live:'
+          );
+          const out = await res.json();
+          if (!res.ok || !out.ok) throw new Error(out.error || `HTTP ${res.status}`);
+          stEl.className = out.approved ? 'positive' : 'neutral';
+          stEl.textContent = out.reason || 'Hoàn tất phiên tự học ML.';
+          emitWebAlert({
+            title: out.approved ? 'ML Tự Học Live Thành Công' : 'ML Tự Học: Giữ Model Cũ',
+            body: out.reason || 'Đã cập nhật đánh giá Walk-Forward.',
+            kind: out.approved ? 'INFO' : 'WARN',
+            tone: out.approved ? 'positive' : 'neutral',
+            badge: 'ML LEARN',
+          });
+          await loadGoldChart(true);
+        } catch (err) {
+          stEl.className = 'negative';
+          stEl.textContent = 'Lỗi tự học ML: ' + err.message;
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
       document.getElementById('sendTelegramBtn').addEventListener('click', async () => {
         const statusEl = document.getElementById('telegramStatus');
-        statusEl.textContent = 'Đang gửi tới Telegram...';
+        if (statusEl) statusEl.textContent = 'Đang gửi tới Telegram...';
         try {
-          const text = document.getElementById('briefingBox').textContent;
+          const fallbackText = `XAUUSD $${Number(latestChartData?.sr_map?.price || 0).toFixed(2)} | ML: ${latestChartData?.ml_forecast?.ml_signal_action || 'WAIT'}`;
+          const text = latestBriefingPlans?.text || fallbackText;
           const res = await postJsonWithOptionalToken('/api/gold/telegram', { text });
           const out = await res.json();
-          statusEl.textContent = out.sent
-            ? '✅ Đã gửi bản tin tới Telegram thành công!'
-            : `ℹ️ ${out.reason}`;
+          if (statusEl) {
+            statusEl.textContent = out.sent
+              ? 'Đã gửi báo cáo tới Telegram thành công!'
+              : out.reason;
+          }
+          emitWebAlert({
+            title: out.sent ? 'Đã gửi Telegram' : 'Telegram chưa gửi được',
+            body: out.sent ? 'Đã chuyển báo cáo phân tích & mức cản sang Telegram.' : (out.reason || ''),
+            kind: out.sent ? 'INFO' : 'WARN',
+            tone: out.sent ? 'positive' : 'neutral',
+            badge: 'TG SEND',
+          });
+          renderNotificationCenter(latestChartData?.forward_summary);
         } catch (e) {
-          statusEl.textContent = 'Lỗi kết nối Telegram: ' + e.message;
+          if (statusEl) statusEl.textContent = 'Lỗi kết nối Telegram: ' + e.message;
         }
       });
 
@@ -3191,11 +3419,11 @@
             kpi: raw.kpi !== false,
             studio: raw.studio !== false,
             sr: raw.sr !== false,
-            briefing: raw.briefing !== false,
+            ml: raw.ml !== false,
             ops: raw.ops !== false,
           };
         } catch (_) {
-          return { kpi: true, studio: true, sr: true, briefing: true, ops: true };
+          return { kpi: true, studio: true, sr: true, ml: true, ops: true };
         }
       }
 
@@ -3209,10 +3437,10 @@
         setDisp('kpiStripPanel', uiModulePrefs.kpi, 'grid');
         setDisp('customIndicatorPanel', uiModulePrefs.studio, 'block');
         setDisp('srPanelCard', uiModulePrefs.sr, 'block');
-        setDisp('briefingPanelCard', uiModulePrefs.briefing, 'block');
+        setDisp('mlAnalysisPanelCard', uiModulePrefs.ml, 'block');
         setDisp('opsPanelCard', uiModulePrefs.ops, 'block');
 
-        const railVisible = uiModulePrefs.sr || uiModulePrefs.briefing;
+        const railVisible = uiModulePrefs.sr || uiModulePrefs.ml;
         const rail = document.getElementById('rightTerminalRail');
         const mainLayout = document.getElementById('mainTerminalLayout');
         if (rail) rail.style.display = railVisible ? 'flex' : 'none';
@@ -3222,7 +3450,7 @@
         syncChk('modKpiChk', uiModulePrefs.kpi);
         syncChk('modStudioChk', uiModulePrefs.studio);
         syncChk('modSrChk', uiModulePrefs.sr);
-        syncChk('modBriefingChk', uiModulePrefs.briefing);
+        syncChk('modMlChk', uiModulePrefs.ml);
         syncChk('modOpsChk', uiModulePrefs.ops);
       }
 
@@ -3233,7 +3461,7 @@
         ['modKpiChk', 'kpi'],
         ['modStudioChk', 'studio'],
         ['modSrChk', 'sr'],
-        ['modBriefingChk', 'briefing'],
+        ['modMlChk', 'ml'],
         ['modOpsChk', 'ops'],
       ]) {
         document.getElementById(id)?.addEventListener('change', (e) => {
@@ -3242,7 +3470,7 @@
         });
       }
       document.getElementById('resetLayoutModulesBtn')?.addEventListener('click', () => {
-        uiModulePrefs = { kpi: true, studio: true, sr: true, briefing: true, ops: true };
+        uiModulePrefs = { kpi: true, studio: true, sr: true, ml: true, ops: true };
         applyUiModulePrefs();
       });
 

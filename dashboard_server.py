@@ -12,10 +12,13 @@ import pandas as pd
 
 import config
 from ai_engine.ml_signal_strategy import (
+    compute_ml_forward_stats,
     find_ml_signal_trades,
+    get_ml_learning_history,
     load_or_train_live_ml_signal_bundle,
     load_or_train_ml_signal_bundle,
     predict_ml_signal_snapshot,
+    retrain_live_ml_signal_bundle,
 )
 from ai_engine.news_gate import evaluate_news_gate, fetch_forex_factory_calendar_with_status
 from ai_engine.short_term_forecast import predict_next_bar
@@ -700,6 +703,8 @@ def build_gold_chart_payload(
             ml_forecast.update(sig_snap)
         except Exception:
             pass
+        ml_forecast["learning_history"] = get_ml_learning_history(limit=6)
+        ml_forecast["ml_forward_stats"] = compute_ml_forward_stats()
     except Exception as ml_err:
         ml_forecast = {"error": str(ml_err)}
 
@@ -1173,6 +1178,26 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_json(200, fetch_mt5_tick("XAUUSD"))
             return
 
+        if parsed.path == "/api/gold/ml_status":
+            try:
+                bundle = load_or_train_live_ml_signal_bundle()
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "version": bundle.get("version"),
+                        "trained_at": bundle.get("trained_at"),
+                        "metrics": bundle.get("metrics", {}),
+                        "top_weights": bundle.get("top_weights", {}),
+                        "learning_history": get_ml_learning_history(limit=8),
+                        "ml_forward_stats": compute_ml_forward_stats(),
+                    },
+                )
+                return
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
         self.send_response(404)
         self.end_headers()
 
@@ -1199,6 +1224,37 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     heartbeat_minutes=int(data.get("heartbeat_minutes", 60)),
                 )
                 self._send_json(200, out)
+                return
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
+        if parsed.path == "/api/gold/ml_retrain":
+            try:
+                data = json.loads(raw_body or "{}")
+                src = str(data.get("source", "TV_FX_IDC")).strip().upper()
+                live_df = None
+                src_label = src
+                if src != "CSV":
+                    try:
+                        live_df, fetched_label = fetch_live_gold_m15(source=src, limit=1200)
+                        src_label = fetched_label
+                    except Exception:
+                        live_df = None
+                res = retrain_live_ml_signal_bundle(live_frame=live_df, source_label=src_label)
+                self._send_json(
+                    200,
+                    {
+                        "ok": res["ok"],
+                        "approved": res["approved"],
+                        "saved": res["saved"],
+                        "reason": res["reason"],
+                        "log_entry": res["log_entry"],
+                        "metrics": res["metrics"],
+                        "learning_history": get_ml_learning_history(limit=8),
+                        "ml_forward_stats": compute_ml_forward_stats(),
+                    },
+                )
                 return
             except Exception as exc:
                 self._send_json(500, {"ok": False, "error": str(exc)})

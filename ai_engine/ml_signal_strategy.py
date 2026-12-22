@@ -16,6 +16,7 @@ Kiến trúc ML 2 tầng hoàn toàn nhân quả (Zero-Lookahead):
 
 from __future__ import annotations
 
+import json
 import os
 from datetime import datetime, timezone
 from typing import Any
@@ -45,6 +46,45 @@ from feature_engine.support_resistance import normalize_ohlc, resample_ohlc
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_ML_SIGNAL_PATH = os.path.join(ROOT_DIR, "models", "gold_ml_signal.joblib")
 DEFAULT_LIVE_ML_SIGNAL_PATH = os.path.join(ROOT_DIR, "models", "gold_ml_signal_live.joblib")
+DEFAULT_ML_LEARNING_LOG_PATH = os.path.join(ROOT_DIR, "data", "journal", "ml_learning_history.jsonl")
+DEFAULT_FORWARD_LEDGER_PATH = os.path.join(ROOT_DIR, "data", "journal", "paper_sim.jsonl")
+
+FEATURE_VI_LABELS = {
+    "ret_1": "Biến động 1 nến M15",
+    "ret_2": "Biến động 2 nến M15",
+    "ret_4": "Biến động 1 giờ (4 M15)",
+    "ret_8": "Biến động 2 giờ",
+    "ret_16": "Biến động 4 giờ",
+    "body_ratio": "Tỷ lệ thân nến M15",
+    "upper_wick_ratio": "Râu nến trên M15",
+    "lower_wick_ratio": "Râu nến dưới M15",
+    "bar_range_atr": "Độ rộng nến / ATR",
+    "atr_pct": "Biên độ ATR % giá",
+    "atr_ratio_50": "Gia tốc biến động ATR14/50",
+    "ema9_dist_atr": "Giá cách EMA9 (ATR)",
+    "ema21_dist_atr": "Giá cách EMA21 (ATR)",
+    "ema50_dist_atr": "Giá cách EMA50 (ATR)",
+    "ema_slope_atr": "Độ dốc EMA21 M15",
+    "rsi14": "Chỉ số RSI(14) M15",
+    "bb_pos": "Vị trí Bollinger(20,2)",
+    "dist_high_20_atr": "Cách đỉnh 20 nến M15",
+    "dist_low_20_atr": "Cách đáy 20 nến M15",
+    "rolling_vol_8": "Độ lệch chuẩn 8 nến",
+    "hour_sin": "Chu kỳ giờ phiên (Sin)",
+    "hour_cos": "Chu kỳ giờ phiên (Cos)",
+    "dow_sin": "Chu kỳ ngày trong tuần (Sin)",
+    "dow_cos": "Chu kỳ ngày trong tuần (Cos)",
+    "h1_ema9_21": "Xu hướng ngắn H1 (EMA9/21)",
+    "h1_ema21_55": "Xu hướng chính H1 (EMA21/55)",
+    "h1_close_e21": "Giá cách EMA21 H1",
+    "h1_close_e55": "Giá cách EMA55 H1",
+    "h1_e21_slope": "Độ dốc xu hướng H1",
+    "h1_rsi": "Chỉ số RSI(14) H1",
+    "h4_ema20_50": "Xu hướng lớn H4 (EMA20/50)",
+    "h4_close_e20": "Giá cách EMA20 H4",
+    "h4_e20_slope": "Độ dốc xu hướng H4",
+    "h4_rsi": "Chỉ số RSI(14) H4",
+}
 
 H1_ML_COLUMNS = [
     "h1_ema9_21",
@@ -489,22 +529,29 @@ def predict_ml_signal_snapshot(
     use_closed_bar_only: bool = True,
     signal_bundle: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Trả về trạng thái kỳ vọng BUY/SELL mới nhất từ mô hình ML cho Dashboard/Briefing."""
+    """Trả về trạng thái kỳ vọng BUY/SELL mới nhất từ mô hình ML kèm giải thích top đặc trưng."""
     bundle = signal_bundle or load_or_train_ml_signal_bundle()
     df = normalize_ohlc(frame)
     target_df = df.iloc[:-1] if (use_closed_bar_only and len(df) > 65) else df
-    scores = predict_ml_signal_scores(target_df, signal_bundle=bundle, use_ml_volatility=True)
-    valid = scores.dropna(subset=["pred_r_buy", "pred_r_sell", "h1_atr"])
-    if len(valid) == 0:
+    feat_df = build_ml_signal_features(target_df)
+    valid_feat = feat_df.dropna(subset=ML_SIGNAL_FEATURES + ["h1_atr"])
+    if len(valid_feat) == 0:
         raise ValueError("Chưa đủ nến hợp lệ để tính điểm ML Signal")
 
-    ts = valid.index[-1]
-    row = valid.iloc[-1]
-    sb = float(row["pred_r_buy"])
-    ss = float(row["pred_r_sell"])
-    pa = float(row["pred_range_atr"]) if np.isfinite(row["pred_range_atr"]) else None
+    vol_df = predict_volatility_series(target_df)
+    ts = valid_feat.index[-1]
+    x_row = valid_feat.iloc[[-1]][ML_SIGNAL_FEATURES].to_numpy(dtype=float)
+
+    sb = float(bundle["buy_reg"].predict(x_row)[0])
+    ss = float(bundle["sell_reg"].predict(x_row)[0])
+    vol_row = vol_df.loc[ts] if ts in vol_df.index else None
+    pa = float(vol_row["pred_range_atr"]) if (vol_row is not None and np.isfinite(vol_row["pred_range_atr"])) else None
+    pu = float(vol_row["pred_range_usd"]) if (vol_row is not None and np.isfinite(vol_row["pred_range_usd"])) else None
+
     active_session = ts.hour in range(7, 18) and not is_rollover_hour_utc(ts)
     vol_ok = pa is None or pa >= float(min_ml_range_atr)
+    edge_gap = round(abs(sb - ss), 3)
+    best_r = max(sb, ss)
 
     action = "WAIT"
     if active_session and vol_ok:
@@ -513,8 +560,65 @@ def predict_ml_signal_snapshot(
         elif ss >= float(min_pred_r) and (ss - sb) >= float(min_edge_margin):
             action = "SELL"
 
+    # Phân rã đóng góp tuyến tính chính xác từng đặc trưng Ridge (z_i * coef_i)
+    top_drivers: list[dict[str, Any]] = []
+    try:
+        buy_pipe = bundle["buy_reg"]
+        sell_pipe = bundle["sell_reg"]
+        if hasattr(buy_pipe, "named_steps") and "scaler" in buy_pipe.named_steps and "ridge" in buy_pipe.named_steps:
+            z_vec = buy_pipe.named_steps["scaler"].transform(x_row)[0]
+            b_coef = buy_pipe.named_steps["ridge"].coef_
+            s_coef = sell_pipe.named_steps["ridge"].coef_
+            raw_vals = x_row[0]
+            items = []
+            for idx_f, col in enumerate(ML_SIGNAL_FEATURES):
+                b_imp = float(z_vec[idx_f] * b_coef[idx_f])
+                s_imp = float(z_vec[idx_f] * s_coef[idx_f])
+                items.append(
+                    {
+                        "feature": col,
+                        "label": FEATURE_VI_LABELS.get(col, col),
+                        "value": round(float(raw_vals[idx_f]), 3),
+                        "buy_impact_r": round(b_imp, 4),
+                        "sell_impact_r": round(s_imp, 4),
+                        "_score": max(abs(b_imp), abs(s_imp)),
+                    }
+                )
+            items.sort(key=lambda d: -d["_score"])
+            for d in items[:6]:
+                d.pop("_score", None)
+                top_drivers.append(d)
+    except Exception:
+        top_drivers = []
+
+    if not active_session:
+        decision_reason = f"Đứng ngoài: Ngoài khung giờ phiên thanh khoản cao (14:00–00:59 VN; hiện tại nến {ts.strftime('%H:%M')} UTC)."
+    elif not vol_ok:
+        decision_reason = f"Đứng ngoài: ML dự báo biên độ hẹp/sideway ({round(pa or 0.0, 2)}x ATR < ngưỡng {min_ml_range_atr}x)."
+    elif action != "WAIT":
+        chosen_r = sb if action == "BUY" else ss
+        decision_reason = f"Kích hoạt {action}: Kỳ vọng +{chosen_r:.3f}R vượt ngưỡng +{min_pred_r}R và lệch {edge_gap:.3f}R so với chiều đối diện."
+    elif best_r < float(min_pred_r):
+        decision_reason = f"Chờ thêm: Chưa đủ kỳ vọng R (tốt nhất {best_r:+.3f}R < ngưỡng +{min_pred_r}R)."
+    else:
+        decision_reason = f"Chờ thêm: Chênh lệch BUY/SELL quá sát ({edge_gap:.3f}R < {min_edge_margin}R)."
+
+    checklist = {
+        "session_ok": bool(active_session),
+        "vol_ok": bool(vol_ok),
+        "edge_ok": bool(best_r >= float(min_pred_r) and edge_gap >= float(min_edge_margin)),
+        "min_pred_r": float(min_pred_r),
+        "min_edge_margin": float(min_edge_margin),
+        "min_ml_range_atr": float(min_ml_range_atr),
+        "pred_range_atr": round(pa, 2) if pa is not None else None,
+        "pred_range_usd": round(pu, 2) if pu is not None else None,
+        "edge_gap": edge_gap,
+        "decision_reason": decision_reason,
+    }
+
     return {
         "signal_model_version": bundle.get("version", "GOLD_SIGNAL_ML_V1"),
+        "signal_trained_at": bundle.get("trained_at"),
         "based_on_closed_bar": ts.isoformat(),
         "ml_pred_r_buy": round(sb, 3),
         "ml_pred_r_sell": round(ss, 3),
@@ -522,4 +626,224 @@ def predict_ml_signal_snapshot(
         "ml_session_active": bool(active_session),
         "ml_vol_ok": bool(vol_ok),
         "ml_signal_metrics": bundle.get("metrics", {}),
+        "ml_top_drivers": top_drivers,
+        "ml_checklist": checklist,
+    }
+
+
+def get_ml_learning_history(
+    log_path: str = DEFAULT_ML_LEARNING_LOG_PATH,
+    limit: int = 8,
+) -> list[dict[str, Any]]:
+    """Đọc nhật ký các lần tự học / cập nhật mô hình ML (mới nhất trước)."""
+    if not os.path.exists(log_path):
+        return []
+    entries: list[dict[str, Any]] = []
+    try:
+        with open(log_path, "r", encoding="utf-8") as f:
+            for line in f:
+                s = line.strip()
+                if not s:
+                    continue
+                try:
+                    entries.append(json.loads(s))
+                except json.JSONDecodeError:
+                    continue
+    except OSError:
+        return []
+    entries.reverse()
+    return entries[: max(1, int(limit))]
+
+
+def compute_ml_forward_stats(ledger_path: str = DEFAULT_FORWARD_LEDGER_PATH) -> dict[str, Any]:
+    """Thống kê hiệu suất thực tế của riêng ML_SIGNAL trong sổ Forward Paper (paper_sim.jsonl)."""
+    stats = {"total": 0, "wins": 0, "losses": 0, "win_rate": 0.0, "net_pnl_usd": 0.0, "net_r": 0.0}
+    if not os.path.exists(ledger_path):
+        return stats
+    try:
+        with open(ledger_path, "r", encoding="utf-8") as f:
+            for line in f:
+                s = line.strip()
+                if not s:
+                    continue
+                try:
+                    rec = json.loads(s)
+                except json.JSONDecodeError:
+                    continue
+                if rec.get("event_type") != "FORWARD_CLOSE":
+                    continue
+                if str(rec.get("strategy", "")).upper() != "ML_SIGNAL":
+                    continue
+                pnl = float(rec.get("net_pnl_usd", 0.0) or 0.0)
+                r_val = float(rec.get("r_multiple", 0.0) or 0.0)
+                stats["total"] += 1
+                if pnl > 0:
+                    stats["wins"] += 1
+                elif pnl < 0:
+                    stats["losses"] += 1
+                stats["net_pnl_usd"] = round(stats["net_pnl_usd"] + pnl, 2)
+                stats["net_r"] = round(stats["net_r"] + r_val, 3)
+    except OSError:
+        return stats
+    if stats["total"] > 0:
+        stats["win_rate"] = round((stats["wins"] / stats["total"]) * 100.0, 1)
+    return stats
+
+
+def retrain_live_ml_signal_bundle(
+    live_frame: pd.DataFrame | None = None,
+    csv_path: str = DEFAULT_GOLD_CSV,
+    save_path: str = DEFAULT_LIVE_ML_SIGNAL_PATH,
+    log_path: str = DEFAULT_ML_LEARNING_LOG_PATH,
+    source_label: str = "TV_FX_IDC",
+    alpha: float = 2000.0,
+) -> dict[str, Any]:
+    """Tự học bổ sung trên CSV gốc + nến Live mới với kiểm định Walk-Forward (purge 3 ngày) chống học vẹt."""
+    frames: list[pd.DataFrame] = []
+    base_bars = 0
+    live_bars = 0
+    if csv_path and os.path.exists(csv_path):
+        base_df = _load_default_csv_df(csv_path)
+        base_bars = len(base_df)
+        frames.append(base_df)
+    if live_frame is not None and len(live_frame) > 20:
+        norm_live = normalize_ohlc(live_frame)
+        # Bỏ cây nến cuối đang chạy dở để giữ nhân quả
+        closed_live = norm_live.iloc[:-1] if len(norm_live) > 60 else norm_live
+        live_bars = len(closed_live)
+        frames.append(closed_live)
+
+    if not frames:
+        raise ValueError("Không có dữ liệu lịch sử hoặc Live để huấn luyện ML")
+
+    merged = pd.concat(frames, axis=0)
+    merged = merged[~merged.index.duplicated(keep="last")].sort_index()
+    feat_df = build_ml_signal_features(merged)
+    h1_atrs = feat_df["h1_atr"].to_numpy(dtype=float)
+    r_buy, r_sell = compute_triple_barrier_labels(merged, h1_atrs=h1_atrs, rr=2.0, max_hold=96, cost_usd=0.50)
+
+    valid_features = feat_df[ML_SIGNAL_FEATURES + ["h1_atr"]].notna().all(axis=1).to_numpy()
+    active_hours = np.asarray(feat_df.index.hour.isin(range(7, 18)), dtype=bool)
+    valid_labels = np.isfinite(r_buy) & np.isfinite(r_sell)
+    usable_mask = valid_features & active_hours & valid_labels
+    usable_idx = np.flatnonzero(usable_mask)
+    if len(usable_idx) < 600:
+        raise ValueError(f"Chưa đủ mẫu hợp lệ để tự học an toàn (có {len(usable_idx)}, cần >= 600)")
+
+    # Tách tập kiểm định Walk-Forward mới nhất (10% cuối, giữ khoảng đệm purge >= 288 nến ~3 ngày)
+    val_count = min(max(int(len(usable_idx) * 0.10), 120), 1200)
+    purge_gap_bars = 288
+    oos_start_pos = usable_idx[-val_count]
+    oos_start_ts = feat_df.index[oos_start_pos]
+    train_end_cutoff_pos = max(0, oos_start_pos - purge_gap_bars)
+    train_cutoff_ts = feat_df.index[train_end_cutoff_pos]
+
+    idx_arr = feat_df.index
+    train_mask = usable_mask & np.asarray(idx_arr < train_cutoff_ts, dtype=bool)
+    oos_mask = usable_mask & np.asarray(idx_arr >= oos_start_ts, dtype=bool)
+    if int(train_mask.sum()) < 450:
+        raise ValueError(f"Tập train sau khi purge không đủ mẫu ({int(train_mask.sum())})")
+
+    X_train = feat_df.loc[train_mask, ML_SIGNAL_FEATURES].to_numpy(dtype=float)
+    yb_train = r_buy[train_mask]
+    ys_train = r_sell[train_mask]
+
+    buy_reg = Pipeline([("scaler", StandardScaler()), ("ridge", Ridge(alpha=float(alpha)))])
+    sell_reg = Pipeline([("scaler", StandardScaler()), ("ridge", Ridge(alpha=float(alpha)))])
+    buy_reg.fit(X_train, yb_train)
+    sell_reg.fit(X_train, ys_train)
+
+    X_oos = feat_df.loc[oos_mask, ML_SIGNAL_FEATURES].to_numpy(dtype=float)
+    pred_b = buy_reg.predict(X_oos)
+    pred_s = sell_reg.predict(X_oos)
+    rb_oos = r_buy[oos_mask]
+    rs_oos = r_sell[oos_mask]
+
+    buy_corr = float(np.corrcoef(rb_oos, pred_b)[0, 1]) if np.std(pred_b) > 1e-12 else 0.0
+    sell_corr = float(np.corrcoef(rs_oos, pred_s)[0, 1]) if np.std(pred_s) > 1e-12 else 0.0
+
+    # Kiểm thử tín hiệu trên tập OOS gần nhất (>=0.12R, chênh >=0.05R)
+    sim_rs: list[float] = []
+    for k in range(len(pred_b)):
+        if pred_b[k] >= 0.12 and (pred_b[k] - pred_s[k]) >= 0.05:
+            sim_rs.append(float(rb_oos[k]))
+        elif pred_s[k] >= 0.12 and (pred_s[k] - pred_b[k]) >= 0.05:
+            sim_rs.append(float(rs_oos[k]))
+    oos_expectancy_r = round(float(np.mean(sim_rs)), 4) if sim_rs else 0.0
+    approved = bool((np.isfinite(buy_corr) and buy_corr > 0.0) or (np.isfinite(sell_corr) and sell_corr > 0.0))
+
+    metrics = {
+        "train_rows": int(train_mask.sum()),
+        "purge_cutoff": train_cutoff_ts.strftime("%Y-%m-%d"),
+        "oos_start": oos_start_ts.strftime("%Y-%m-%d"),
+        "alpha": float(alpha),
+        "buy_base_expectancy_r": round(float(np.mean(yb_train)), 4),
+        "sell_base_expectancy_r": round(float(np.mean(ys_train)), 4),
+        "oos_rows": int(oos_mask.sum()),
+        "oos_buy_corr": round(buy_corr, 4) if np.isfinite(buy_corr) else 0.0,
+        "oos_sell_corr": round(sell_corr, 4) if np.isfinite(sell_corr) else 0.0,
+        "oos_signal_trades": len(sim_rs),
+        "oos_signal_expectancy_r": oos_expectancy_r,
+        "base_bars": base_bars,
+        "live_bars_merged": live_bars,
+        "last_bar_learned": merged.index[-1].isoformat(),
+    }
+
+    buy_coefs = buy_reg.named_steps["ridge"].coef_
+    sell_coefs = sell_reg.named_steps["ridge"].coef_
+    top_buy = sorted(zip(ML_SIGNAL_FEATURES, buy_coefs), key=lambda x: -abs(x[1]))[:6]
+    top_sell = sorted(zip(ML_SIGNAL_FEATURES, sell_coefs), key=lambda x: -abs(x[1]))[:6]
+
+    trained_at = datetime.now(timezone.utc).isoformat()
+    bundle = {
+        "version": "GOLD_SIGNAL_ML_LIVE_V1",
+        "trained_at": trained_at,
+        "feature_columns": ML_SIGNAL_FEATURES,
+        "buy_reg": buy_reg,
+        "sell_reg": sell_reg,
+        "metrics": metrics,
+        "top_weights": {
+            "buy": {k: round(float(v), 4) for k, v in top_buy},
+            "sell": {k: round(float(v), 4) for k, v in top_sell},
+        },
+    }
+
+    if approved and save_path:
+        os.makedirs(os.path.dirname(save_path), exist_ok=True)
+        joblib.dump(bundle, save_path)
+        _BUNDLE_CACHES[os.path.abspath(save_path)] = {
+            "mtime": os.path.getmtime(save_path),
+            "bundle": bundle,
+        }
+
+    log_entry = {
+        "trained_at": trained_at,
+        "source": source_label,
+        "approved": approved,
+        "train_rows": metrics["train_rows"],
+        "live_bars_merged": live_bars,
+        "oos_rows": metrics["oos_rows"],
+        "oos_buy_corr": metrics["oos_buy_corr"],
+        "oos_sell_corr": metrics["oos_sell_corr"],
+        "oos_signal_trades": metrics["oos_signal_trades"],
+        "oos_signal_expectancy_r": oos_expectancy_r,
+        "last_bar_learned": metrics["last_bar_learned"],
+    }
+    if log_path:
+        os.makedirs(os.path.dirname(log_path), exist_ok=True)
+        with open(log_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(log_entry, ensure_ascii=False) + "\n")
+
+    return {
+        "ok": True,
+        "approved": approved,
+        "saved": bool(approved and save_path),
+        "reason": (
+            f"Đã tự học xong trên {metrics['train_rows']:,} mẫu (+{live_bars} nến Live) | OOS Corr BUY={metrics['oos_buy_corr']}, SELL={metrics['oos_sell_corr']}."
+            if approved
+            else "Tạm giữ nguyên model cũ do bản thử chưa vượt kiểm định tương quan OOS > 0."
+        ),
+        "log_entry": log_entry,
+        "metrics": metrics,
+        "bundle": bundle,
     }
