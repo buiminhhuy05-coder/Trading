@@ -20,7 +20,15 @@ from ai_engine.ml_signal_strategy import (
 from ai_engine.news_gate import evaluate_news_gate, fetch_forex_factory_calendar_with_status
 from ai_engine.short_term_forecast import predict_next_bar
 from backtest.gold_sr_backtest import compute_causal_trail_atrs, simulate_trade_exit_bars
-from collector.gold_realtime_feed import fetch_live_gold_m15, fetch_live_tick_bar
+from collector.gold_realtime_feed import (
+    TF_TO_TV_RESOLUTION,
+    TV_RES_TO_STEP_SEC,
+    _get_tv_stream,
+    fetch_live_gold_bars,
+    fetch_live_gold_m15,
+    fetch_live_tick_bar,
+    peek_live_tick_bar,
+)
 from collector.mt5_bridge import fetch_mt5_tick, send_mt5_demo_order, sync_mt5_demo_positions_trailing
 from common.quant_formulas import (
     compute_adx,
@@ -502,20 +510,58 @@ def build_gold_chart_payload(
         use_closed_bar_only=is_live,
     )
 
+    bars_count = max(60, min(int(bars_count), 1000))
     tf = timeframe.strip().upper()
     if tf == "H1":
-        # Giữ nến đang hình thành để hiển thị biểu đồ live; tín hiệu sẽ tự cắt nến cuối chưa đóng
-        display_df = resample_ohlc(tail_m15, "1h", drop_incomplete=False)
+        # Lấy nến H1 trực tiếp từ TradingView/Binance nếu Live để khớp 100% nến & múi giờ của TradingView
+        if is_live and not end_offset_bars and src_requested in ("TV_FX_IDC", "TV_OANDA", "LIVE_XAUUSD", "LIVE_247", "LIVE_PAXG"):
+            try:
+                display_df, _ = fetch_live_gold_bars(source=src_requested, timeframe="H1", limit=max(bars_count + 60, 360))
+            except Exception:
+                display_df = resample_ohlc(tail_m15, "1h", drop_incomplete=False)
+        else:
+            display_df = resample_ohlc(tail_m15, "1h", drop_incomplete=False)
         max_hold_bars = 24
     elif tf == "H4":
-        display_df = resample_ohlc(tail_m15, "4h", drop_incomplete=False)
+        # TradingView FX_IDC:XAUUSD H4 mở lúc 18:00 VN (11:00 UTC), OANDA mở 17:00 VN -> lấy trực tiếp để không lệch pha H4
+        if is_live and not end_offset_bars and src_requested in ("TV_FX_IDC", "TV_OANDA", "LIVE_XAUUSD", "LIVE_247", "LIVE_PAXG"):
+            try:
+                display_df, _ = fetch_live_gold_bars(source=src_requested, timeframe="H4", limit=max(bars_count + 60, 360))
+            except Exception:
+                display_df = resample_ohlc(tail_m15, "4h", drop_incomplete=False)
+        else:
+            display_df = resample_ohlc(tail_m15, "4h", drop_incomplete=False)
         max_hold_bars = 12
     else:
         tf = "M15"
-        display_df = tail_m15
+        display_df = tail_m15.copy()
         max_hold_bars = 48
 
-    bars_count = max(60, min(int(bars_count), 1000))
+    # Hòa tick realtime đang chạy trong bộ nhớ (nếu đã warm) để /api/gold/chart không giật lùi nến khi refresh
+    live_peek = peek_live_tick_bar(source=src_requested, timeframe=tf) if (is_live and not end_offset_bars) else None
+    live_server_ts = time.time()
+    if live_peek and live_peek.get("bar") and not display_df.empty:
+        lb = live_peek["bar"]
+        lb_ts = pd.to_datetime(int(lb["time"]), unit="s", utc=True).tz_localize(None)
+        live_server_ts = float(live_peek.get("server_time") or live_server_ts)
+        last_idx = display_df.index[-1]
+        if lb_ts == last_idx:
+            display_df.loc[last_idx, "high"] = max(float(display_df.loc[last_idx, "high"]), float(lb["high"]))
+            display_df.loc[last_idx, "low"] = min(float(display_df.loc[last_idx, "low"]), float(lb["low"]))
+            display_df.loc[last_idx, "close"] = float(lb["close"])
+            display_df.loc[last_idx, "volume"] = max(float(display_df.loc[last_idx, "volume"]), float(lb.get("volume", 0.0)))
+        elif lb_ts > last_idx:
+            display_df.loc[lb_ts] = [
+                float(lb["open"]),
+                float(lb["high"]),
+                float(lb["low"]),
+                float(lb["close"]),
+                float(lb.get("volume", 0.0)),
+            ]
+            display_df = display_df.sort_index()
+        if float(lb.get("close", 0.0)) > 0:
+            sr_map["price"] = round(float(lb["close"]), 2)
+
     chart_bars = display_df.iloc[-bars_count:].copy()
 
     # Volatility Guard luôn đo trên cây nến M15 ĐÃ ĐÓNG gần nhất (tránh lỗi đầu nến mới range ≈ 0)
@@ -716,6 +762,8 @@ def build_gold_chart_payload(
         "sr_mode": clean_mode,
         "strategy": strat_key,
         "timeframe": tf,
+        "bar_duration_sec": TV_RES_TO_STEP_SEC.get(TF_TO_TV_RESOLUTION.get(tf, "15"), 900),
+        "server_time": round(live_server_ts, 3),
         "account_balance": account_balance,
         "risk_pct": risk_pct,
         "candles": candles,
@@ -965,14 +1013,96 @@ class DashboardHandler(BaseHTTPRequestHandler):
             try:
                 qs = parse_qs(parsed.query)
                 source = str(qs.get("source", ["TV_FX_IDC"])[0]).strip().upper()
+                tf = str(qs.get("tf", ["M15"])[0]).strip().upper()
                 if source not in ("TV_FX_IDC", "TV_OANDA", "MT5", "MT5_AUTO", "LIVE", "LIVE_XAUUSD", "LIVE_247", "LIVE_PAXG", "LIVE_GC"):
-                    self._send_json(200, {"ok": True, "is_live": False, "skipped": True, "source": source})
+                    self._send_json(200, {"ok": True, "is_live": False, "skipped": True, "source": source, "timeframe": tf})
                     return
-                self._send_json(200, fetch_live_tick_bar(source=source))
+                self._send_json(200, fetch_live_tick_bar(source=source, timeframe=tf))
                 return
             except Exception as exc:  # pragma: no cover
                 self._send_json(500, {"ok": False, "error": str(exc)})
                 return
+
+        if parsed.path == "/api/gold/stream":
+            qs = parse_qs(parsed.query)
+            source = str(qs.get("source", ["TV_FX_IDC"])[0]).strip().upper()
+            tf = str(qs.get("tf", ["M15"])[0]).strip().upper()
+            once = qs.get("once", ["0"])[0] == "1"
+            self.close_connection = True
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache, no-store")
+            self.send_header("Connection", "close")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+            try:
+                self.wfile.write(b": connected\n\n")
+                self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                return
+
+            if source not in ("TV_FX_IDC", "TV_OANDA", "MT5", "MT5_AUTO", "LIVE", "LIVE_XAUUSD", "LIVE_247", "LIVE_PAXG", "LIVE_GC"):
+                msg = json.dumps({"ok": True, "is_live": False, "skipped": True, "source": source, "timeframe": tf}, ensure_ascii=False)
+                try:
+                    self.wfile.write(f"event: tick\ndata: {msg}\n\n".encode("utf-8"))
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    pass
+                return
+
+            tv_res = TF_TO_TV_RESOLUTION.get(tf, "15")
+            step_sec = TV_RES_TO_STEP_SEC.get(tv_res, 900)
+            is_tv_ws = source in ("TV_FX_IDC", "TV_OANDA")
+            tv_sym = "OANDA:XAUUSD" if source == "TV_OANDA" else "FX_IDC:XAUUSD"
+            stream = _get_tv_stream(tv_sym, tv_resolution=tv_res) if is_tv_ws else None
+
+            last_seq = -1
+            last_payload_key = None
+            start_t = time.time()
+            max_stream_sec = float(os.environ.get("SSE_MAX_SECONDS", "300"))
+            try:
+                while (time.time() - start_t) < max_stream_sec:
+                    if stream is not None:
+                        bar, ts_update, seq, server_ts = stream.wait_for_update(last_seq, timeout=8.0)
+                        last_seq = seq
+                        if bar is None:
+                            payload = fetch_live_tick_bar(source=source, timeframe=tf)
+                            if not once:
+                                time.sleep(0.12)
+                        else:
+                            now_t = time.time()
+                            payload = {
+                                "ok": True,
+                                "is_live": True,
+                                "source": source,
+                                "timeframe": tf,
+                                "bar": bar,
+                                "spot_price": bar["close"],
+                                "server_time": round(server_ts if server_ts > 0 else now_t, 3),
+                                "bar_duration_sec": step_sec,
+                                "age_seconds": round(max(0.0, now_t - ts_update), 2),
+                                "seq": seq,
+                                "streaming": True,
+                            }
+                    else:
+                        payload = fetch_live_tick_bar(source=source, timeframe=tf)
+                        if not once:
+                            time.sleep(0.35)
+
+                    bar_d = payload.get("bar") or {}
+                    pkey = (bar_d.get("time"), bar_d.get("close"), bar_d.get("high"), bar_d.get("low"), bar_d.get("volume"))
+                    if (bar_d and pkey != last_payload_key) or once:
+                        last_payload_key = pkey
+                        out = json.dumps(payload, default=str, ensure_ascii=False)
+                        self.wfile.write(f"event: tick\ndata: {out}\n\n".encode("utf-8"))
+                    else:
+                        self.wfile.write(b": keepalive\n\n")
+                    self.wfile.flush()
+                    if once:
+                        break
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
+            return
 
         if parsed.path == "/api/gold/chart":
             try:

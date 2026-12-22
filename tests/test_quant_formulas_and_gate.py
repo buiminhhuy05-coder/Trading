@@ -1014,10 +1014,11 @@ def test_tv_stream_du_parsing_and_live_bar_endpoint(monkeypatch):
     monkeypatch.setattr(
         ds,
         "fetch_live_tick_bar",
-        lambda source="TV_FX_IDC": {
+        lambda source="TV_FX_IDC", timeframe="M15": {
             "ok": True,
             "is_live": True,
             "source": source,
+            "timeframe": timeframe,
             "bar": {"time": 1766400000, "open": 3570.0, "high": 3575.5, "low": 3569.2, "close": 3575.42, "volume": 45.0},
             "spot_price": 3575.42,
         },
@@ -1112,3 +1113,84 @@ def test_continuous_buy_sell_signal_display_sequence():
     ):
         assert token in html
     assert re.search(r"<h[3-6]\b", html, flags=re.IGNORECASE) is None
+
+
+def test_tv_qsd_realtime_sse_stream_and_no_split_view(monkeypatch):
+    """Kiểm tra qsd sub-second update, chuyển nến H4 khớp TradingView, SSE /api/gold/stream và đã bỏ Song Song."""
+    import json
+    import os
+    import threading
+    from http.server import ThreadingHTTPServer
+    import requests
+    import dashboard_server as ds
+    from collector import gold_realtime_feed as grf
+
+    stream = grf._TradingViewStream("FX_IDC:XAUUSD", tv_resolution="240")
+
+    class _FakeWs:
+        def send(self, txt):
+            pass
+
+    # Nến H4 FX_IDC mở lúc 18:00 VN (1797937200)
+    tu_msg = json.dumps({
+        "m": "timescale_update",
+        "p": ["cs_h4", {"sds_1": {"s": [{"i": 1, "v": [1797937200, 3580.0, 3581.5, 3579.0, 3580.5, 100.0]}]}}],
+    })
+    stream._apply_tv_raw(_FakeWs(), f"~m~{len(tu_msg)}~m~{tu_msg}")
+    seq0 = stream._seq
+
+    # Tick qsd mới cập nhật tức thời trong cùng nến H4
+    qsd_same = json.dumps({
+        "m": "qsd",
+        "p": ["qs_h4", {"n": "FX_IDC:XAUUSD", "s": "ok", "v": {"lp": 3583.25, "lp_time": 1797937245, "bid": 3583.2, "ask": 3583.4}}],
+    })
+    stream._apply_tv_raw(_FakeWs(), f"~m~{len(qsd_same)}~m~{qsd_same}")
+    assert stream._seq > seq0
+    assert stream._latest_bar["time"] == 1797937200
+    assert stream._latest_bar["close"] == 3583.25
+    assert stream._latest_bar["high"] == 3583.25
+    assert stream._server_ts == 1797937245.0
+
+    # Tick qsd bước sang nến H4 tiếp theo (22:00 VN = 1797951600)
+    qsd_roll = json.dumps({
+        "m": "qsd",
+        "p": ["qs_h4", {"n": "FX_IDC:XAUUSD", "s": "ok", "v": {"lp": 3584.1, "lp_time": 1797951605}}],
+    })
+    stream._apply_tv_raw(_FakeWs(), f"~m~{len(qsd_roll)}~m~{qsd_roll}")
+    assert stream._latest_bar["time"] == 1797951600
+    assert stream._latest_bar["open"] == 3584.1 and stream._latest_bar["close"] == 3584.1
+
+    class _MockStream:
+        def wait_for_update(self, last_seq, timeout=8.0):
+            return (
+                {"time": 1797951600, "open": 3584.1, "high": 3584.9, "low": 3583.8, "close": 3584.6, "volume": 12.0},
+                1797951606.0,
+                99,
+                1797951606.0,
+            )
+
+    monkeypatch.setattr(ds, "_get_tv_stream", lambda sym, tv_resolution="15": _MockStream())
+    server = ThreadingHTTPServer(("127.0.0.1", 0), ds.DashboardHandler)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        resp = requests.get(f"http://127.0.0.1:{port}/api/gold/stream?source=TV_FX_IDC&tf=H4&once=1", timeout=5)
+        assert resp.status_code == 200
+        assert "text/event-stream" in resp.headers.get("Content-Type", "")
+        assert "event: tick" in resp.text
+        data_line = [ln for ln in resp.text.splitlines() if ln.startswith("data: ")][0]
+        payload = json.loads(data_line[6:])
+        assert payload["bar_duration_sec"] == 14400
+        assert payload["spot_price"] == 3584.6
+        assert payload["server_time"] == 1797951606.0
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    index_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dashboard", "index.html")
+    with open(index_path, "r", encoding="utf-8") as f:
+        html = f.read()
+    for forbidden in ("Song Song", 'data-view="split"', "split-view"):
+        assert forbidden not in html
+    for required in ("/api/gold/stream", "connectLiveStream", "applyLiveBarUpdate", "barCountdownBadge", "#089981", "#F23645"):
+        assert required in html

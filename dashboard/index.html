@@ -420,16 +420,6 @@
         height: 100%;
       }
 
-      .charts-wrapper.split-view {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-        gap: 10px;
-      }
-
-      .charts-wrapper.split-view #tvWidgetContainer {
-        display: block !important;
-      }
-
       .table-wrap {
         width: 100%;
         overflow-x: auto;
@@ -699,7 +689,6 @@
 
       @media (max-width: 1159px) {
         .main-layout { grid-template-columns: minmax(0, 1fr); }
-        .charts-wrapper.split-view { grid-template-columns: minmax(0, 1fr); }
       }
 
       @media (max-width: 899px) {
@@ -730,8 +719,8 @@
             <span id="telegramCfgBadge" class="badge" style="background:rgba(139,155,180,0.12); color:var(--muted); border-color:var(--border);">TG: --</span>
             <button id="notifyBellBtn" title="Bật/tắt âm thanh chuông và thông báo trình duyệt">Thông báo Web: TẮT</button>
             <button id="layoutModulesBtn" title="Tùy chỉnh bật/tắt các khối chức năng trên trang web">Tùy chỉnh</button>
-            <button class="live-on" id="autoPollBtn">Realtime 0.5s: BẬT</button>
-            <div id="liveBadge" class="badge">LIVE 0.5s</div>
+            <button class="live-on" id="autoPollBtn">Realtime Stream: BẬT</button>
+            <div id="liveBadge" class="badge">TV STREAM</div>
           </div>
         </div>
 
@@ -844,7 +833,6 @@
             <div class="tab-bar">
               <button class="tab-btn active" data-view="bot">Bot AI</button>
               <button class="tab-btn" data-view="tv">TradingView</button>
-              <button class="tab-btn" data-view="split">Song Song</button>
               <button class="primary" id="toggleCustomStudioBtn" title="Mở hoặc thu gọn trình soạn thảo Code Chỉ Báo ngay dưới biểu đồ">Code Chỉ Báo</button>
             </div>
           </h2>
@@ -854,6 +842,7 @@
               <span><i class="dot" style="background:#ef4444"></i>Kháng cự R1–R2</span>
               <span><i class="dot" style="background:#10b981"></i>Hỗ trợ S1–S2</span>
               <span><i class="dot" style="background:#3b82f6"></i>Tín hiệu tại cản</span>
+              <span id="barCountdownBadge" class="pill" style="background:rgba(56,189,248,0.14); color:#7dd3fc;" title="Đếm ngược thời gian đóng cây nến hiện tại đồng bộ theo TradingView">Đóng nến: --:--</span>
             </div>
             <div class="legend-toggles">
               <label><input type="checkbox" id="indEmaChk" checked /> EMA 20/50/200</label>
@@ -1106,6 +1095,13 @@
       let pollTimer = null;
       let fastPollTimer = null;
       let fastPollInFlight = false;
+      let liveEventSource = null;
+      let sseConnected = false;
+      let tvClockOffsetMs = 0;
+      let barCountdownTimer = null;
+      let lastLiveBarMeta = null;
+      let lastCustomRunMs = 0;
+      let boundaryRefreshTimer = null;
       let lastFastBarKey = '';
       let firstLoad = true;
       let lastViewKey = '';
@@ -1118,33 +1114,62 @@
       let hasSeededUiAlerts = false;
       let lastCustomAlertKey = '';
 
+      function formatChartVnCrosshair(ts) {
+        const d = new Date(Number(ts) * 1000);
+        const p2 = (n) => String(n).padStart(2, '0');
+        return `${p2(d.getUTCDate())}/${p2(d.getUTCMonth() + 1)}/${String(d.getUTCFullYear()).slice(-2)} ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`;
+      }
+
+      function formatChartVnTickMark(time, tickMarkType) {
+        const d = new Date(Number(time) * 1000);
+        const p2 = (n) => String(n).padStart(2, '0');
+        if (tickMarkType <= 2 || (d.getUTCHours() === 0 && d.getUTCMinutes() === 0)) {
+          return `${p2(d.getUTCDate())}/${p2(d.getUTCMonth() + 1)}`;
+        }
+        return `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`;
+      }
+
       function initChart() {
         const container = document.getElementById('chartContainer');
         chart = LightweightCharts.createChart(container, {
           layout: {
-            background: { type: 'solid', color: '#070c17' },
+            background: { type: 'solid', color: '#0a0f1a' },
             textColor: '#9fb4d4',
           },
           grid: {
-            vertLines: { color: 'rgba(255, 255, 255, 0.04)' },
-            horzLines: { color: 'rgba(255, 255, 255, 0.04)' },
+            vertLines: { color: 'rgba(148, 163, 184, 0.06)' },
+            horzLines: { color: 'rgba(148, 163, 184, 0.06)' },
           },
-          crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
-          rightPriceScale: { borderColor: 'rgba(255, 255, 255, 0.12)' },
+          crosshair: {
+            mode: LightweightCharts.CrosshairMode.Normal,
+            vertLine: { color: 'rgba(148, 163, 184, 0.35)', labelBackgroundColor: '#1e293b' },
+            horzLine: { color: 'rgba(148, 163, 184, 0.35)', labelBackgroundColor: '#1e293b' },
+          },
+          localization: {
+            timeFormatter: formatChartVnCrosshair,
+          },
+          rightPriceScale: {
+            borderColor: 'rgba(148, 163, 184, 0.16)',
+            scaleMargins: { top: 0.08, bottom: 0.16 },
+          },
           timeScale: {
-            borderColor: 'rgba(255, 255, 255, 0.12)',
+            borderColor: 'rgba(148, 163, 184, 0.16)',
             timeVisible: true,
             secondsVisible: false,
+            rightOffset: 10,
+            barSpacing: 9,
+            rightBarStaysOnScroll: true,
+            tickMarkFormatter: formatChartVnTickMark,
           },
         });
 
         candleSeries = chart.addCandlestickSeries({
-          upColor: '#3ddc97',
-          downColor: '#ff5d73',
-          borderUpColor: '#3ddc97',
-          borderDownColor: '#ff5d73',
-          wickUpColor: '#3ddc97',
-          wickDownColor: '#ff5d73',
+          upColor: '#089981',
+          downColor: '#F23645',
+          borderUpColor: '#089981',
+          borderDownColor: '#F23645',
+          wickUpColor: '#089981',
+          wickDownColor: '#F23645',
         });
 
         const lineOpts = (color, width = 1, style = LightweightCharts.LineStyle.Solid) => ({
@@ -1166,25 +1191,32 @@
           priceScaleId: '',
         });
         volumeSeries.priceScale().applyOptions({
-          scaleMargins: { top: 0.82, bottom: 0 },
+          scaleMargins: { top: 0.84, bottom: 0 },
         });
 
         const rsiContainer = document.getElementById('rsiChartContainer');
         rsiChart = LightweightCharts.createChart(rsiContainer, {
           layout: {
-            background: { type: 'solid', color: '#070c17' },
+            background: { type: 'solid', color: '#0a0f1a' },
             textColor: '#9fb4d4',
           },
           grid: {
-            vertLines: { color: 'rgba(255, 255, 255, 0.04)' },
-            horzLines: { color: 'rgba(255, 255, 255, 0.04)' },
+            vertLines: { color: 'rgba(148, 163, 184, 0.06)' },
+            horzLines: { color: 'rgba(148, 163, 184, 0.06)' },
           },
           crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
-          rightPriceScale: { borderColor: 'rgba(255, 255, 255, 0.12)' },
+          localization: {
+            timeFormatter: formatChartVnCrosshair,
+          },
+          rightPriceScale: { borderColor: 'rgba(148, 163, 184, 0.16)' },
           timeScale: {
-            borderColor: 'rgba(255, 255, 255, 0.12)',
+            borderColor: 'rgba(148, 163, 184, 0.16)',
             timeVisible: true,
             secondsVisible: false,
+            rightOffset: 10,
+            barSpacing: 9,
+            rightBarStaysOnScroll: true,
+            tickMarkFormatter: formatChartVnTickMark,
           },
         });
         rsiSeries = rsiChart.addLineSeries({
@@ -2361,20 +2393,48 @@
           );
           const data = await res.json();
           if (data.error) throw new Error(data.error);
+          if (data.server_time) {
+            tvClockOffsetMs = Number(data.server_time) * 1000 - Date.now();
+          }
           latestChartData = data;
           renderForwardSummary(data.forward_summary);
 
           const vnCandles = (data.candles || []).map((c) => ({ ...c, time: c.time + VN_OFFSET_SEC }));
+          if (data.is_live && lastLiveBarMeta && lastLiveBarMeta.source === source && lastLiveBarMeta.tf === tf && vnCandles.length) {
+            const last = vnCandles[vnCandles.length - 1];
+            if (lastLiveBarMeta.vnTime === last.time) {
+              vnCandles[vnCandles.length - 1] = {
+                time: last.time,
+                open: last.open,
+                high: Math.max(last.high, lastLiveBarMeta.high, lastLiveBarMeta.close),
+                low: Math.min(last.low, lastLiveBarMeta.low, lastLiveBarMeta.close),
+                close: lastLiveBarMeta.close,
+                volume: Math.max(Number(last.volume || 0), Number(lastLiveBarMeta.volume || 0)),
+              };
+              if (data.sr_map) data.sr_map.price = lastLiveBarMeta.close;
+            } else if (lastLiveBarMeta.vnTime > last.time) {
+              vnCandles.push({
+                time: lastLiveBarMeta.vnTime,
+                open: lastLiveBarMeta.open,
+                high: lastLiveBarMeta.high,
+                low: lastLiveBarMeta.low,
+                close: lastLiveBarMeta.close,
+                volume: lastLiveBarMeta.volume || 0,
+              });
+              if (data.sr_map) data.sr_map.price = lastLiveBarMeta.close;
+            }
+          }
           latestVnCandles = vnCandles;
           candleSeries.setData(vnCandles);
           if (volumeSeries) {
             const volData = vnCandles.map((c) => ({
               time: c.time,
               value: Number(c.volume ?? 0),
-              color: c.close >= c.open ? 'rgba(61, 220, 151, 0.28)' : 'rgba(255, 93, 115, 0.28)',
+              color: c.close >= c.open ? 'rgba(8, 153, 129, 0.28)' : 'rgba(242, 54, 69, 0.28)',
             }));
             volumeSeries.setData(volData);
           }
+          updateBarCountdown();
           renderBuiltInIndicators(data);
           drawSRZones(data.sr_map);
 
@@ -2433,11 +2493,13 @@
             lastViewKey = viewKey;
           }
 
-          const nowStr = new Date().toLocaleTimeString();
+          const tvNow = new Date(Date.now() + tvClockOffsetMs + VN_OFFSET_SEC * 1000);
+          const p2 = (n) => String(n).padStart(2, '0');
+          const nowStr = `${p2(tvNow.getUTCHours())}:${p2(tvNow.getUTCMinutes())}:${p2(tvNow.getUTCSeconds())} VN`;
           const staleNote = data.data_stale ? ` • ⚠️ DỮ LIỆU TRỄ (${Math.round(data.data_age_seconds / 60)}p)` : '';
           document.getElementById('sourceSubtitle').textContent =
-            `Nguồn: ${data.source_label} • Chế độ cản: ${data.sr_mode === 'intraday' ? 'Trong Ngày (Intraday)' : 'Đa Khung (Swing)'} • Cập nhật lúc: ${nowStr}${staleNote}`;
-          document.getElementById('liveBadge').textContent = data.is_live ? 'LIVE 0.5s' : 'CSV HISTORY';
+            `Nguồn: ${data.source_label} • Chế độ cản: ${data.sr_mode === 'intraday' ? 'Trong Ngày (Intraday)' : 'Đa Khung (Swing)'} • Đồng bộ lúc: ${nowStr}${staleNote}`;
+          document.getElementById('liveBadge').textContent = data.is_live ? (sseConnected ? 'TV STREAM' : 'LIVE HTTP') : 'CSV HISTORY';
           document.getElementById('srPanelTitle').textContent =
             data.sr_mode === 'intraday' ? 'Bản Đồ Cản Trong Ngày (Intraday)' : 'Bản Đồ Cản Đa Khung (Swing)';
 
@@ -2582,66 +2644,156 @@
         }
       }
 
-      async function fastPollLiveBar() {
-        if (!autoPollEnabled || fastPollInFlight || !candleSeries || !latestVnCandles.length) return;
+      function formatCountdown(secLeft) {
+        const s = Math.max(0, Math.floor(secLeft));
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        const rem = s % 60;
+        const p2 = (n) => String(n).padStart(2, '0');
+        return h > 0 ? `${p2(h)}:${p2(m)}:${p2(rem)}` : `${p2(m)}:${p2(rem)}`;
+      }
+
+      function updateBarCountdown() {
+        const el = document.getElementById('barCountdownBadge');
+        if (!el) return;
         const source = document.getElementById('sourceSelect')?.value || 'TV_FX_IDC';
+        if (source === 'CSV' || !latestVnCandles.length) {
+          el.textContent = 'Đóng nến: --:--';
+          return;
+        }
+        const tf = document.getElementById('tfSelect')?.value || 'M15';
+        const stepSec = tf === 'H4' ? 14400 : tf === 'H1' ? 3600 : 900;
+        const prev = latestVnCandles[latestVnCandles.length - 1];
+        const nowVnSec = Math.floor((Date.now() + tvClockOffsetMs) / 1000) + VN_OFFSET_SEC;
+        const diff = (prev.time + stepSec) - nowVnSec;
+        if (diff < -60) {
+          el.textContent = 'Chờ phiên mới';
+          return;
+        }
+        el.textContent = `Đóng nến: ${formatCountdown(Math.max(0, diff))}`;
+      }
+
+      function applyLiveBarUpdate(d) {
+        if (!d || !d.ok || !d.bar || !candleSeries || !latestVnCandles.length) return;
+        if (d.server_time) {
+          tvClockOffsetMs = Number(d.server_time) * 1000 - Date.now();
+        }
+        const b = d.bar;
+        const source = document.getElementById('sourceSelect')?.value || 'TV_FX_IDC';
+        const tf = document.getElementById('tfSelect')?.value || 'M15';
+        const stepSec = Number(d.bar_duration_sec || (tf === 'H4' ? 14400 : tf === 'H1' ? 3600 : 900));
+        const vnBarTime = Number(b.time) + VN_OFFSET_SEC;
+        const prev = latestVnCandles[latestVnCandles.length - 1];
+        if (!prev || vnBarTime < prev.time) return;
+
+        let updated = null;
+        let rolledNewBar = false;
+        if (vnBarTime === prev.time) {
+          updated = {
+            time: prev.time,
+            open: prev.open,
+            high: Math.max(prev.high, Number(b.high), Number(b.close)),
+            low: Math.min(prev.low, Number(b.low), Number(b.close)),
+            close: Number(b.close),
+            volume: Math.max(Number(prev.volume || 0), Number(b.volume || 0)),
+          };
+          latestVnCandles[latestVnCandles.length - 1] = updated;
+        } else {
+          rolledNewBar = true;
+          updated = {
+            time: vnBarTime,
+            open: Number(b.open),
+            high: Number(b.high),
+            low: Number(b.low),
+            close: Number(b.close),
+            volume: Number(b.volume || 0),
+          };
+          latestVnCandles.push(updated);
+        }
+
+        lastLiveBarMeta = {
+          source,
+          tf,
+          vnTime: updated.time,
+          open: updated.open,
+          high: updated.high,
+          low: updated.low,
+          close: updated.close,
+          volume: updated.volume,
+          stepSec,
+        };
+
+        candleSeries.update(updated);
+        if (volumeSeries) {
+          volumeSeries.update({
+            time: updated.time,
+            value: Number(updated.volume || 0),
+            color: updated.close >= updated.open ? 'rgba(8, 153, 129, 0.28)' : 'rgba(242, 54, 69, 0.28)',
+          });
+        }
+        const spot = Number(d.spot_price ?? updated.close);
+        const priceEl = document.getElementById('goldPriceValue');
+        if (priceEl && Number.isFinite(spot)) priceEl.textContent = `$${spot.toFixed(2)}`;
+        const badgeEl = document.getElementById('liveBadge');
+        if (badgeEl) badgeEl.textContent = sseConnected ? 'TV STREAM' : 'LIVE HTTP';
+        updateBarCountdown();
+
+        if (rolledNewBar) {
+          if (boundaryRefreshTimer) clearTimeout(boundaryRefreshTimer);
+          boundaryRefreshTimer = setTimeout(() => loadGoldChart(true), 1100);
+        }
+
+        const curKey = `${updated.time}:${updated.close}`;
+        if (curKey !== lastFastBarKey) {
+          lastFastBarKey = curKey;
+          const nowMs = Date.now();
+          if (customIndicatorActive && (nowMs - lastCustomRunMs) >= 400) {
+            lastCustomRunMs = nowMs;
+            runCustomIndicator(true);
+          }
+        }
+      }
+
+      function disconnectLiveStream() {
+        sseConnected = false;
+        if (liveEventSource) {
+          try { liveEventSource.close(); } catch (_) {}
+          liveEventSource = null;
+        }
+      }
+
+      function connectLiveStream() {
+        disconnectLiveStream();
+        if (!autoPollEnabled || typeof EventSource === 'undefined') return;
+        const source = document.getElementById('sourceSelect')?.value || 'TV_FX_IDC';
+        const tf = document.getElementById('tfSelect')?.value || 'M15';
+        if (source === 'CSV') return;
+        const es = new EventSource(`/api/gold/stream?source=${encodeURIComponent(source)}&tf=${encodeURIComponent(tf)}`);
+        liveEventSource = es;
+        es.addEventListener('tick', (ev) => {
+          try {
+            const d = JSON.parse(ev.data);
+            sseConnected = true;
+            applyLiveBarUpdate(d);
+          } catch (_) {}
+        });
+        es.onerror = () => {
+          sseConnected = false;
+          const badgeEl = document.getElementById('liveBadge');
+          if (badgeEl && source !== 'CSV') badgeEl.textContent = 'LIVE HTTP';
+        };
+      }
+
+      async function fastPollLiveBar() {
+        if (!autoPollEnabled || sseConnected || fastPollInFlight || !candleSeries || !latestVnCandles.length) return;
+        const source = document.getElementById('sourceSelect')?.value || 'TV_FX_IDC';
+        const tf = document.getElementById('tfSelect')?.value || 'M15';
         if (source === 'CSV') return;
         fastPollInFlight = true;
         try {
-          const res = await fetch(`/api/gold/live_bar?source=${encodeURIComponent(source)}`, { cache: 'no-store' });
+          const res = await fetch(`/api/gold/live_bar?source=${encodeURIComponent(source)}&tf=${encodeURIComponent(tf)}`, { cache: 'no-store' });
           const d = await res.json();
-          if (!d || !d.ok || !d.bar) return;
-          const b = d.bar;
-          const tf = document.getElementById('tfSelect')?.value || 'M15';
-          const stepSec = tf === 'H4' ? 14400 : tf === 'H1' ? 3600 : 900;
-          const alignedVnTime = Math.floor(Number(b.time) / stepSec) * stepSec + VN_OFFSET_SEC;
-          const prev = latestVnCandles[latestVnCandles.length - 1];
-          if (!prev) return;
-
-          let updated = null;
-          if (alignedVnTime === prev.time) {
-            updated = {
-              time: prev.time,
-              open: prev.open,
-              high: Math.max(prev.high, Number(b.high), Number(b.close)),
-              low: Math.min(prev.low, Number(b.low), Number(b.close)),
-              close: Number(b.close),
-              volume: Math.max(Number(prev.volume || 0), Number(b.volume || 0)),
-            };
-            latestVnCandles[latestVnCandles.length - 1] = updated;
-          } else if (alignedVnTime > prev.time) {
-            updated = {
-              time: alignedVnTime,
-              open: Number(b.open),
-              high: Number(b.high),
-              low: Number(b.low),
-              close: Number(b.close),
-              volume: Number(b.volume || 0),
-            };
-            latestVnCandles.push(updated);
-          }
-
-          if (updated) {
-            candleSeries.update(updated);
-            if (volumeSeries) {
-              volumeSeries.update({
-                time: updated.time,
-                value: Number(updated.volume || 0),
-                color: updated.close >= updated.open ? 'rgba(61, 220, 151, 0.28)' : 'rgba(255, 93, 115, 0.28)',
-              });
-            }
-            const spot = Number(d.spot_price ?? updated.close);
-            const priceEl = document.getElementById('goldPriceValue');
-            if (priceEl && Number.isFinite(spot)) priceEl.textContent = `$${spot.toFixed(2)}`;
-            const badgeEl = document.getElementById('liveBadge');
-            if (badgeEl) badgeEl.textContent = 'LIVE 0.5s';
-
-            const curKey = `${updated.time}:${updated.close}`;
-            if (curKey !== lastFastBarKey) {
-              lastFastBarKey = curKey;
-              if (customIndicatorActive) runCustomIndicator(true);
-            }
-          }
+          applyLiveBarUpdate(d);
         } catch (_) {
         } finally {
           fastPollInFlight = false;
@@ -2651,26 +2803,33 @@
       function schedulePolling() {
         if (pollTimer) clearInterval(pollTimer);
         if (fastPollTimer) clearInterval(fastPollTimer);
+        if (barCountdownTimer) clearInterval(barCountdownTimer);
         pollTimer = null;
         fastPollTimer = null;
+        barCountdownTimer = null;
+        disconnectLiveStream();
         if (autoPollEnabled) {
-          fastPollTimer = setInterval(fastPollLiveBar, 500);
-          pollTimer = setInterval(() => loadGoldChart(true), 10000);
+          connectLiveStream();
+          fastPollTimer = setInterval(fastPollLiveBar, 1000);
+          pollTimer = setInterval(() => loadGoldChart(true), 15000);
         }
+        barCountdownTimer = setInterval(updateBarCountdown, 1000);
       }
 
       document.getElementById('autoPollBtn').addEventListener('click', (e) => {
         autoPollEnabled = !autoPollEnabled;
         const btn = e.currentTarget;
-        btn.textContent = autoPollEnabled ? 'Realtime 0.5s: BẬT' : 'Realtime 0.5s: TẮT';
+        btn.textContent = autoPollEnabled ? 'Realtime Stream: BẬT' : 'Realtime Stream: TẮT';
         btn.className = autoPollEnabled ? 'live-on' : '';
         schedulePolling();
       });
 
       for (const id of ['sourceSelect', 'srModeSelect', 'strategySelect', 'tfSelect', 'balanceSelect', 'riskSelect']) {
         document.getElementById(id).addEventListener('change', () => {
+          lastLiveBarMeta = null;
           loadGoldChart(false);
           mountTradingViewWidget(true);
+          if (id === 'sourceSelect' || id === 'tfSelect') connectLiveStream();
         });
       }
 
@@ -3158,28 +3317,23 @@
           btn.classList.add('active');
           const mode = btn.getAttribute('data-view');
           const botStackEl = document.getElementById('botChartStack');
+          const botLegendEl = document.getElementById('botChartLegend');
           const botEl = document.getElementById('chartContainer');
           const rsiEl = document.getElementById('rsiChartContainer');
           const tvEl = document.getElementById('tvWidgetContainer');
-          const wrapEl = document.getElementById('chartsWrapper');
 
-          if (mode === 'bot') {
-            wrapEl.classList.remove('split-view');
-            botStackEl.style.display = 'flex';
-            tvEl.style.display = 'none';
-          } else if (mode === 'tv') {
-            wrapEl.classList.remove('split-view');
+          if (mode === 'tv') {
+            if (botLegendEl) botLegendEl.style.display = 'none';
             botStackEl.style.display = 'none';
             tvEl.style.display = 'block';
             mountTradingViewWidget(false);
           } else {
-            wrapEl.classList.add('split-view');
+            if (botLegendEl) botLegendEl.style.display = 'flex';
             botStackEl.style.display = 'flex';
-            tvEl.style.display = 'block';
-            mountTradingViewWidget(false);
+            tvEl.style.display = 'none';
           }
           setTimeout(() => {
-            if (chart && botEl.clientWidth > 0) {
+            if (chart && botEl.clientWidth > 0 && botStackEl.style.display !== 'none') {
               chart.resize(botEl.clientWidth, botEl.clientHeight);
             }
             if (rsiChart && rsiEl && rsiEl.clientWidth > 0 && rsiEl.style.display !== 'none') {
