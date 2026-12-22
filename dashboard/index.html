@@ -905,7 +905,7 @@
             <table>
               <thead>
                 <tr>
-                  <th>Thời gian (VN)</th>
+                  <th id="tradesTimeSortHdr" style="cursor:pointer;" title="Đang sắp xếp mới nhất đến cũ nhất (bấm để đảo chiều)">Thời gian (VN) ↓</th>
                   <th>Lệnh / Mẫu nến</th>
                   <th>Entry</th>
                   <th>SL / TP</th>
@@ -930,7 +930,7 @@
             <table>
               <thead>
                 <tr>
-                  <th>Đóng lúc (VN)</th>
+                  <th id="forwardTimeSortHdr" style="cursor:pointer;" title="Đang sắp xếp mới nhất đến cũ nhất (bấm để đảo chiều)">Đóng lúc (VN) ↓</th>
                   <th>Lệnh</th>
                   <th>Chiến lược</th>
                   <th>Entry → Exit</th>
@@ -1394,9 +1394,7 @@
         const emptyEl = document.getElementById('notifyFeedEmpty');
         if (!listEl || !emptyEl) return;
         const serverItems = ((fwd && fwd.recent_events) || []).map((ev) => formatForwardEventItem(ev));
-        const combined = [...localUiAlerts, ...serverItems]
-          .sort((a, b) => String(b.ts || '').localeCompare(String(a.ts || '')))
-          .slice(0, 15);
+        const combined = sortNewestFirst([...localUiAlerts, ...serverItems], (it) => it.ts).slice(0, 15);
         if (!combined.length) {
           emptyEl.style.display = 'block';
           emptyEl.textContent = 'Chưa có sự kiện thông báo mới. Bấm "🔊 Thử Chuông & Popup" hoặc "🧪 Test Telegram" để kiểm tra.';
@@ -1788,11 +1786,15 @@
         ].join('\n');
       }
 
+      let tradesSortDesc = true;
+      let forwardSortDesc = true;
+
       function renderTradesTable(tradesInput) {
         const tBody = document.getElementById('tradesTableBody');
         if (!tBody) return;
         tBody.innerHTML = '';
-        const trades = (tradesInput || []).slice().reverse();
+        const sorted = sortNewestFirst(tradesInput, (t) => (t.timestamp !== undefined && t.timestamp !== null ? t.timestamp : t.time));
+        const trades = tradesSortDesc ? sorted : sorted.slice().reverse();
         if (trades.length === 0) {
           tBody.innerHTML = '<tr><td colspan="6" class="muted">Chưa có tín hiệu từ chiến lược đang chọn trong cửa sổ này</td></tr>';
           return;
@@ -2001,11 +2003,28 @@
       }
 
       const VN_OFFSET_SEC = 7 * 3600;
+      function parseUtcMs(val) {
+        if (val === null || val === undefined || val === '') return 0;
+        if (typeof val === 'number' && Number.isFinite(val)) return val < 1e12 ? val * 1000 : val;
+        const s = String(val).trim();
+        if (/^\d+(\.\d+)?$/.test(s)) {
+          const num = Number(s);
+          return num < 1e12 ? num * 1000 : num;
+        }
+        const hasTz = /Z$|[+-]\d{2}:?\d{2}$/i.test(s);
+        const ms = Date.parse(hasTz ? s : s + 'Z');
+        return Number.isFinite(ms) ? ms : 0;
+      }
+
+      function sortNewestFirst(items, getVal) {
+        return [...(items || [])].sort((a, b) => parseUtcMs(getVal(b)) - parseUtcMs(getVal(a)));
+      }
+
       const formatVnTime = (isoStr) => {
         if (!isoStr) return '--';
-        const d = new Date(isoStr.endsWith('Z') ? isoStr : isoStr + 'Z');
-        if (Number.isNaN(d.getTime())) return String(isoStr);
-        const vn = new Date(d.getTime() + VN_OFFSET_SEC * 1000);
+        const ms = parseUtcMs(isoStr);
+        if (!ms) return String(isoStr);
+        const vn = new Date(ms + VN_OFFSET_SEC * 1000);
         const p = (n) => String(n).padStart(2, '0');
         return `${vn.getUTCFullYear()}-${p(vn.getUTCMonth() + 1)}-${p(vn.getUTCDate())} ${p(vn.getUTCHours())}:${p(vn.getUTCMinutes())}`;
       };
@@ -2049,7 +2068,8 @@
         if (actionNote) parts.push(actionNote);
         lineEl.textContent = parts.join(' | ');
 
-        const rows = [...(fwd.recent_closed || [])].reverse().slice(0, 10);
+        const sortedFwd = sortNewestFirst(fwd.recent_closed || [], (t) => t.closed_bar_time || t.entry_bar_time || t.timestamp_utc);
+        const rows = (forwardSortDesc ? sortedFwd : sortedFwd.slice().reverse()).slice(0, 10);
         if (!rows.length) {
           bodyEl.innerHTML = '<tr><td colspan="7" class="muted">Chưa có lệnh Forward đóng nào được ghi nhận vào paper_sim.jsonl.</td></tr>';
           return;
@@ -2401,6 +2421,22 @@
           mountTradingViewWidget(true);
         });
       }
+
+      document.getElementById('tradesTimeSortHdr')?.addEventListener('click', (e) => {
+        tradesSortDesc = !tradesSortDesc;
+        e.currentTarget.textContent = tradesSortDesc ? 'Thời gian (VN) ↓' : 'Thời gian (VN) ↑';
+        if (testSignalLoopEnabled) {
+          renderTradesTable(testSimTrades);
+        } else if (latestChartData) {
+          renderTradesTable(latestChartData.trades || []);
+        }
+      });
+
+      document.getElementById('forwardTimeSortHdr')?.addEventListener('click', (e) => {
+        forwardSortDesc = !forwardSortDesc;
+        e.currentTarget.textContent = forwardSortDesc ? 'Đóng lúc (VN) ↓' : 'Đóng lúc (VN) ↑';
+        if (latestChartData?.forward_summary) renderForwardSummary(latestChartData.forward_summary);
+      });
 
       document.getElementById('showExtraLevelsChk').addEventListener('change', () => loadGoldChart(true));
       document.getElementById('testSignalLoopBtn').addEventListener('click', (e) => {

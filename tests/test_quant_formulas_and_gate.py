@@ -1092,6 +1092,15 @@ def test_continuous_buy_sell_signal_display_sequence():
     index_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dashboard", "index.html")
     with open(index_path, "r", encoding="utf-8") as f:
         html = f.read()
-    for token in ("testSignalLoopBtn", "stepTestSignalLoop", "stopTestSignalLoop", "renderTradesTable"):
+    for token in (
+        "testSignalLoopBtn",
+        "stepTestSignalLoop",
+        "stopTestSignalLoop",
+        "renderTradesTable",
+        "parseUtcMs",
+        "sortNewestFirst",
+        "tradesTimeSortHdr",
+        "forwardTimeSortHdr",
+    ):
         assert token in html
     assert re.search(r"<h[3-6]\b", html, flags=re.IGNORECASE) is None
