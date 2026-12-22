@@ -950,18 +950,25 @@
             <button id="testWebNotifyBtn">Thử Chuông &amp; Popup</button>
           </div>
           <div id="notifyFeedEmpty" class="muted" style="margin-bottom:8px;">
-            Đang theo dõi tín hiệu ML_SIGNAL, sự kiện đóng/mở Forward Paper và trạng thái gửi Telegram...
+            Chưa có sự kiện thông báo mới. Bấm "Thử Chuông &amp; Popup" ở trên hoặc "Test TG" ở góc phải để kiểm tra ngay.
           </div>
           <div id="notifyFeedList" style="display:flex; flex-direction:column; gap:6px; max-height:240px; overflow-y:auto;"></div>
         </div>
 
         <div id="ops-hourly" class="ops-pane">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap;">
-            <span class="muted">Thống kê biên độ trung bình theo từng giờ trong ngày (UTC+7)</span>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
+            <span class="muted">Biên độ dao động trung bình (Cao – Thấp) của mỗi cây nến M15 theo 24 giờ Việt Nam (UTC+7). Bấm vào từng cột để xem chi tiết.</span>
             <span id="peakHourBadge" class="muted">--</span>
           </div>
-          <div id="hourlyChart" style="display:flex; align-items:flex-end; gap:4px; height:120px; padding-top:12px;"></div>
-          <div id="hourlyLegend" class="muted" style="margin-top:8px;"></div>
+          <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; font-size:0.8rem; color:var(--muted); margin-bottom:10px;">
+            <span><span class="pill pill-r">Đỏ</span> Biến động mạnh (&ge;80% đỉnh, dễ giật 2 đầu)</span>
+            <span><span class="pill pill-t">Vàng</span> Biến động khá (55–79%)</span>
+            <span><span class="pill" style="background:rgba(59,130,246,0.16); color:#60a5fa;">Xanh</span> Thị trường êm (&lt;55%)</span>
+            <span><span class="pill pill-s">Viền sáng</span> Giờ Việt Nam hiện tại</span>
+          </div>
+          <div id="hourlyChart" style="display:flex; align-items:flex-end; gap:4px; height:152px; padding-top:18px;"></div>
+          <div id="hourlyDetailLine" style="margin-top:8px; font-size:0.78rem; color:#dbeafe;"></div>
+          <div id="hourlyLegend" class="muted" style="margin-top:4px;"></div>
         </div>
       </div>
     </div>
@@ -1397,7 +1404,7 @@
         const combined = sortNewestFirst([...localUiAlerts, ...serverItems], (it) => it.ts).slice(0, 15);
         if (!combined.length) {
           emptyEl.style.display = 'block';
-          emptyEl.textContent = 'Chưa có sự kiện thông báo mới. Bấm "🔊 Thử Chuông & Popup" hoặc "🧪 Test Telegram" để kiểm tra.';
+          emptyEl.textContent = 'Chưa có sự kiện thông báo mới. Bấm "Thử Chuông & Popup" hoặc "Test TG" để kiểm tra.';
           listEl.innerHTML = '';
           return;
         }
@@ -2050,28 +2057,28 @@
         const op = fwd.open_position;
         const pfText = cm.profit_factor === null || cm.profit_factor === undefined ? '∞' : Number(cm.profit_factor).toFixed(2);
         const netNum = Number(cm.net_pnl_usd || 0);
-        badgeEl.textContent = `${cm.total_trades || 0} lệnh đóng • WR ${Number(cm.win_rate_pct || 0).toFixed(1)}% • Net ${netNum >= 0 ? '+' : ''}$${netNum.toFixed(2)} • PF ${pfText} • DD ${Number(cm.max_drawdown_pct || 0).toFixed(2)}%`;
+        badgeEl.textContent = `${cm.total_trades || 0} lệnh đóng | Tỉ lệ thắng ${Number(cm.win_rate_pct || 0).toFixed(1)}% | Lãi/Lỗ ròng ${netNum >= 0 ? '+' : ''}$${netNum.toFixed(2)} | Lời/Lỗ (PF) ${pfText} | Sụt giảm max ${Number(cm.max_drawdown_pct || 0).toFixed(2)}%`;
         badgeEl.className = netNum > 0 ? 'positive' : netNum < 0 ? 'negative' : 'muted';
 
         const parts = [];
         if (op) {
-          const trailTag = op.trailing_active ? 'Trailing SL đang kéo' : op.breakeven_armed ? 'Đã dời BE' : 'SL gốc';
+          const trailTag = op.trailing_active ? 'Trailing SL đang kéo' : op.breakeven_armed ? 'Đã dời hòa vốn BE' : 'SL gốc';
           parts.push(
-            `⏳ Đang giữ lệnh ảo ${op.side} (${op.strategy}) @ $${Number(op.entry_price).toFixed(2)} | SL $${Number(op.current_sl).toFixed(2)} | ${Number(op.lot_size || 0).toFixed(2)} lot | ${op.bars_held || 0} nến (${trailTag})`
+            `Đang mở lệnh ảo ${op.side} (${op.strategy}) @ $${Number(op.entry_price).toFixed(2)} | SL $${Number(op.current_sl).toFixed(2)} | ${Number(op.lot_size || 0).toFixed(2)} lot | ${op.bars_held || 0} nến (${trailTag})`
           );
         } else {
-          parts.push('Không có lệnh Forward nào đang mở.');
+          parts.push('Hiện chưa có lệnh ảo nào đang mở.');
         }
         parts.push(
-          `Hôm nay UTC (${today.date_utc || '--'}): ${today.closed_trades || 0} lệnh đóng • ${today.consecutive_losses_today || 0} thua liên tiếp • Net $${Number(today.daily_net_pnl_usd || 0).toFixed(2)} • Tín hiệu đã ghi nhận: ${fwd.seen_signals_count || 0}.`
+          `Hôm nay (${today.date_utc || '--'} UTC): ${today.closed_trades || 0} lệnh đóng | Thua liên tiếp ${today.consecutive_losses_today || 0}/2 | Lãi/Lỗ ngày $${Number(today.daily_net_pnl_usd || 0).toFixed(2)}.`
         );
         if (actionNote) parts.push(actionNote);
-        lineEl.textContent = parts.join(' | ');
+        lineEl.textContent = parts.join(' • ');
 
         const sortedFwd = sortNewestFirst(fwd.recent_closed || [], (t) => t.closed_bar_time || t.entry_bar_time || t.timestamp_utc);
         const rows = (forwardSortDesc ? sortedFwd : sortedFwd.slice().reverse()).slice(0, 10);
         if (!rows.length) {
-          bodyEl.innerHTML = '<tr><td colspan="7" class="muted">Chưa có lệnh Forward đóng nào được ghi nhận vào paper_sim.jsonl.</td></tr>';
+          bodyEl.innerHTML = '<tr><td colspan="7" class="muted">Chưa có lệnh ảo nào đóng. Bot sẽ tự vào lệnh ảo trên nến đóng M15 khi ML đạt ngưỡng (&ge; +0.12R) &amp; qua Cổng Tin; hoặc bấm "Quét 1 Nhịp Forward" để kiểm tra ngay.</td></tr>';
           return;
         }
         bodyEl.innerHTML = rows
@@ -2269,27 +2276,51 @@
           document.getElementById('briefingBox').textContent = data.briefing.text;
           latestBriefingPlans = data.briefing;
 
-          // Render Thống kê 24 khung giờ biến động (Mục 5a)
+          // Render Thống kê 24 khung giờ biến động (dễ hiểu cho người giao dịch)
           const hv = data.hourly_volatility || {};
           if (!hv.error && hv.hours && hv.hours.length === 24) {
             const peak = hv.peak_hour;
+            const nowVnHour = new Date(Date.now() + VN_OFFSET_SEC * 1000).getUTCHours();
             document.getElementById('peakHourBadge').textContent = peak
-              ? `Đỉnh: ${peak.label} (${peak.session} • TB $${peak.avg_range_usd}/nến)`
+              ? `Đỉnh mạnh nhất: ${peak.label} (${peak.session} • TB $${peak.avg_range_usd}/nến 15p)`
               : '--';
+            const describeHour = (h) => {
+              const level = h.intensity_pct >= 80
+                ? 'RẤT MẠNH (nến giật rộng, nên đặt SL lớn hơn bình thường hoặc chờ xác nhận đóng nến)'
+                : h.intensity_pct >= 55
+                  ? 'KHÁ MẠNH (có xu hướng rõ, phù hợp theo đà)'
+                  : 'ÊM / THANH KHOẢN THẤP (biên độ hẹp, dễ nhiễu sideway)';
+              return `Khung ${h.label} VN (${h.session})${h.hour_vn === nowVnHour ? ' — GIỜ HIỆN TẠI' : ''}: Mỗi cây nến 15 phút dao động trung bình $${Number(h.avg_range_usd).toFixed(2)} (90% nến dưới $${Number(h.p90_range_usd).toFixed(2)}) • Mức độ: ${level}.`;
+            };
             const hc = document.getElementById('hourlyChart');
             hc.innerHTML = hv.hours.map((h) => {
-              const barH = Math.max(6, Math.round((h.intensity_pct / 100) * 86));
-              const color = h.intensity_pct >= 80 ? '#ff5d73' : h.intensity_pct >= 55 ? '#f4d35e' : '#5aa9ff';
+              const barH = Math.max(8, Math.round((h.intensity_pct / 100) * 92));
+              const isNow = h.hour_vn === nowVnHour;
+              const color = h.intensity_pct >= 80 ? '#ef4444' : h.intensity_pct >= 55 ? '#f59e0b' : '#3b82f6';
+              const borderCss = isNow ? '2px solid #e6edf7' : '1px solid rgba(255,255,255,0.08)';
               return `
-                <div title="${h.label} (${h.session}): Biên độ TB $${h.avg_range_usd} | P90 $${h.p90_range_usd} (${h.sample_bars} nến)"
-                     style="flex:1; display:flex; flex-direction:column; align-items:center; gap:3px;">
-                  <div style="width:100%; height:${barH}px; background:${color}; border-radius:3px 3px 0 0; opacity:0.88;"></div>
-                  <span style="font-size:0.65rem; color:#8ea6c8;">${h.hour_vn % 2 === 0 ? h.hour_vn : ''}</span>
+                <div class="hourly-bar-col" data-hour="${h.hour_vn}"
+                     title="${escapeHtml(describeHour(h))}"
+                     style="flex:1; min-width:0; display:flex; flex-direction:column; align-items:center; gap:3px; cursor:pointer;">
+                  <span style="font-size:0.62rem; color:${isNow ? '#34d399' : '#9fb4d4'}; font-weight:${isNow ? '700' : '500'}; font-variant-numeric:tabular-nums;">${isNow ? 'BÂY GIỜ' : '$' + Number(h.avg_range_usd).toFixed(1)}</span>
+                  <div style="width:100%; height:${barH}px; background:${color}; border:${borderCss}; border-radius:4px 4px 0 0; opacity:${isNow ? '1' : '0.84'};"></div>
+                  <span style="font-size:0.66rem; color:${isNow ? '#34d399' : '#8b9bb4'}; font-weight:${isNow ? '700' : '400'};">${h.hour_vn}h</span>
                 </div>`;
             }).join('');
+            const detailEl = document.getElementById('hourlyDetailLine');
+            const nowData = hv.hours.find((h) => h.hour_vn === nowVnHour) || peak;
+            if (detailEl && nowData) detailEl.textContent = describeHour(nowData);
+            hc.querySelectorAll('.hourly-bar-col').forEach((col) => {
+              col.addEventListener('click', () => {
+                const hr = Number(col.getAttribute('data-hour'));
+                const found = hv.hours.find((x) => x.hour_vn === hr);
+                if (found && detailEl) detailEl.textContent = describeHour(found);
+              });
+            });
             const top3 = (hv.top_3_hours || []).map((x) => `${x.label} ($${x.avg_range_usd})`).join(', ');
+            const calm3 = [...hv.hours].sort((a, b) => a.avg_range_usd - b.avg_range_usd).slice(0, 3).map((x) => `${x.label} ($${x.avg_range_usd})`).join(', ');
             document.getElementById('hourlyLegend').textContent =
-              `Top 3 giờ biến động mạnh nhất: ${top3} • Tổng mẫu: ${hv.total_bars_analyzed} nến M15.`;
+              `Mạnh nhất (nên nới SL): ${top3} | Êm nhất: ${calm3} • Dữ liệu thống kê trên ${Number(hv.total_bars_analyzed).toLocaleString()} cây nến M15 lịch sử.`;
           }
         } catch (err) {
           if (err.name === 'AbortError') return;
