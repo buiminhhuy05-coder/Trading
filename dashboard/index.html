@@ -513,35 +513,79 @@
         padding-top: 12px;
       }
 
-      .studio-grid {
-        display: grid;
-        grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.65fr);
-        gap: 12px;
+      .studio-actions {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+
+      .ide-shell {
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--surface-inset);
+        overflow: hidden;
+      }
+
+      .ide-bar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        padding: 6px 10px;
+        border-bottom: 1px solid var(--border);
+        background: rgba(255, 255, 255, 0.02);
+        font-size: 0.74rem;
+      }
+
+      .ide-snippets {
+        display: inline-flex;
+        gap: 4px;
+        flex-wrap: wrap;
+      }
+
+      .snip-btn {
+        padding: 2px 7px;
+        font-size: 0.7rem;
+        border-radius: 4px;
+        background: transparent;
+        color: var(--muted);
+        border: 1px solid var(--border);
+      }
+
+      .snip-btn:hover {
+        color: var(--text);
+        border-color: var(--border-hover);
       }
 
       textarea.ind-editor {
+        display: block;
         width: 100%;
-        min-height: 165px;
-        background: var(--surface-inset);
+        min-height: 170px;
+        background: transparent;
         color: #dbeafe;
-        border: 1px solid var(--border);
-        border-radius: 8px;
+        border: none;
         padding: 10px 12px;
         font-family: "Consolas", "Monaco", monospace;
         font-size: 0.78rem;
-        line-height: 1.48;
+        line-height: 1.5;
         resize: vertical;
+      }
+
+      textarea.ind-editor:focus {
+        outline: none;
       }
 
       pre.ind-console {
         background: #060911;
-        border: 1px solid var(--border);
-        border-radius: 7px;
-        padding: 9px 10px;
+        border: none;
+        border-top: 1px solid var(--border);
+        padding: 8px 12px;
         font-family: "Consolas", "Monaco", monospace;
         font-size: 0.74rem;
         color: var(--muted);
-        margin: 8px 0 0 0;
+        margin: 0;
         max-height: 110px;
         overflow-y: auto;
         white-space: pre-wrap;
@@ -760,8 +804,8 @@
 
           <div id="customIndicatorPanel" class="studio-drawer">
             <h2>
-              <span>Studio Tự Code Chỉ Báo Trên Biểu Đồ Bot AI</span>
-              <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+              <span>Indicator Studio (JS / ta.*)</span>
+              <div class="studio-actions">
                 <select id="indPresetSelect" title="Chọn mẫu code chỉ báo dựng sẵn">
                   <option value="ema_cross" selected>Mẫu 1: EMA 9/21 Cross + Mũi tên</option>
                   <option value="donchian">Mẫu 2: Donchian Channel 20 Breakout</option>
@@ -769,16 +813,22 @@
                   <option value="rsi_ob_os">Mẫu 4: RSI(14) Quá Mua/Bán (30/70) + Cross</option>
                 </select>
                 <button class="primary" id="runCustomIndBtn">Chạy Lên Biểu Đồ</button>
-                <button id="clearCustomIndBtn">Xóa Khỏi Biểu Đồ</button>
-                <button id="exportPineBtn" title="Sinh và copy Pine Script v5 kèm vùng R1/S1 để dán lên TradingView">Copy Pine v5</button>
+                <button id="clearCustomIndBtn">Xóa</button>
+                <button id="exportPineBtn" title="Sinh và copy Pine Script v5 kèm vùng R1/S1 để dán lên TradingView">Pine v5</button>
               </div>
             </h2>
-            <div id="customIndStatus" class="muted" style="margin-bottom:8px;">
-              Biến/hàm sẵn: <code>open, high, low, close, volume, ta.ema, ta.sma, ta.rsi, ta.atr, ta.crossover, plot, hline, markSignal, alertSignal, print</code> — tự lưu localStorage &amp; chạy theo nến 0.5s.
-            </div>
-            <div>
+            <div class="ide-shell">
+              <div class="ide-bar">
+                <span id="customIndStatus" class="muted">Tự lưu localStorage • cập nhật theo nến 0.5s</span>
+                <div class="ide-snippets">
+                  <button type="button" class="snip-btn" data-snip="plot('EMA', ta.ema(close, 14), '#38bdf8');">+ EMA</button>
+                  <button type="button" class="snip-btn" data-snip="plot('RSI MA', ta.ema(ta.rsi(close, 14), 9), '#f59e0b', { pane: 'rsi' });">+ RSI</button>
+                  <button type="button" class="snip-btn" data-snip="hline(close[close.length - 1], 'Giá', '#a78bfa');">+ hline</button>
+                  <button type="button" class="snip-btn" data-snip="markSignal(close.length - 1, 'BUY', 'NOTE');">+ Signal</button>
+                </div>
+              </div>
               <textarea id="customIndicatorCode" class="ind-editor" spellcheck="false"></textarea>
-              <pre id="customIndConsole" class="ind-console">[Console] Sẵn sàng. Nhấn "Chạy Lên Biểu Đồ" để vẽ chỉ báo ngay lên nến phía trên.</pre>
+              <pre id="customIndConsole" class="ind-console">[Console] Sẵn sàng. Nhấn "Chạy Lên Biểu Đồ" để vẽ lên nến.</pre>
               <pre id="pinePreviewBox" class="ind-console" style="display:none; max-height:165px; color:#6ee7b7;"></pre>
             </div>
           </div>
@@ -2513,6 +2563,17 @@
         }
       });
       document.getElementById('runCustomIndBtn').addEventListener('click', () => runCustomIndicator(false));
+      document.querySelectorAll('.snip-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const ed = document.getElementById('customIndicatorCode');
+          const snippet = btn.getAttribute('data-snip') || '';
+          if (!ed || !snippet) return;
+          const pos = ed.selectionStart ?? ed.value.length;
+          const prefix = pos > 0 && ed.value[pos - 1] !== '\n' ? '\n' : '';
+          ed.value = ed.value.slice(0, pos) + prefix + snippet + '\n' + ed.value.slice(pos);
+          ed.focus();
+        });
+      });
       document.getElementById('clearCustomIndBtn').addEventListener('click', () => {
         customIndicatorActive = false;
         clearCustomIndicatorLayers();
