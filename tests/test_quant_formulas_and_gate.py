@@ -779,3 +779,198 @@ def test_mt5_pending_order_gate_and_trailing_sync_endpoint(monkeypatch, tmp_path
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_telegram_blocked_heartbeat_and_recent_events(tmp_path, monkeypatch):
+    """Kiểm tra mask token khi HTTP lỗi, gửi Telegram SIGNAL_BLOCKED + HEARTBEAT và summary.recent_events."""
+    from scripts import alert_forward_worker as afw
+    from scripts import telegram_notifier as tn
+
+    monkeypatch.setattr(tn.config, "TELEGRAM_BOT_TOKEN", "999999:SUPER_SECRET_BOT_KEY")
+    monkeypatch.setattr(tn.config, "TELEGRAM_CHAT_ID", "123456")
+    assert tn.is_telegram_configured() is True
+
+    class _BadResp:
+        ok = False
+        status_code = 400
+        text = "Bad Request: chat not found"
+
+        def json(self):
+            return {"ok": False, "description": "Bad Request: chat not found"}
+
+    monkeypatch.setattr(tn.requests, "post", lambda *a, **kw: _BadResp())
+    err_res = tn.send_telegram_message("hello")
+    assert err_res["sent"] is False
+    assert "SUPER_SECRET_BOT_KEY" not in err_res["reason"]
+
+    sent_msgs: list[str] = []
+    monkeypatch.setattr(afw, "send_telegram_message", lambda text, **kw: (sent_msgs.append(text), {"sent": True})[1])
+    monkeypatch.setattr(afw, "predict_next_bar", lambda *a, **kw: {"expected_range_usd": 5.0, "volatility_regime": "BÌNH THƯỜNG"})
+    monkeypatch.setattr(afw, "predict_ml_signal_snapshot", lambda *a, **kw: {"ml_signal_action": "WAIT", "ml_pred_r_buy": 0.01, "ml_pred_r_sell": -0.02})
+
+    idx = pd.date_range("2025-06-05 08:00", periods=100, freq="15min")
+    df = pd.DataFrame({"open": 3300.0, "high": 3301.0, "low": 3299.0, "close": 3300.0}, index=idx)
+    sig_bar_ts = df.index[-2]
+    fake_sig = {
+        "time": sig_bar_ts.isoformat(),
+        "timestamp": int(sig_bar_ts.timestamp()),
+        "side": "BUY",
+        "sl_distance": 10.0,
+        "rr_ratio": 3.0,
+    }
+    monkeypatch.setattr(afw, "find_ml_signal_trades", lambda *a, **kw: [fake_sig])
+
+    tracker = afw.ForwardPaperTracker(str(tmp_path / "paper_sim.jsonl"))
+
+    # Nhịp 1: lịch kinh tế lỗi -> Gate chặn -> ghi SIGNAL_BLOCKED và gửi 1 tin cảnh báo bị chặn
+    r_blk = afw.run_forward_tick(
+        bars=df,
+        balance=5000.0,
+        tracker=tracker,
+        notify_telegram=True,
+        notify_blocked=True,
+        use_closed_bar_only=True,
+        calendar_events=(),
+        calendar_healthy=False,
+    )
+    assert r_blk["blocked_now"] is not None
+    assert len(sent_msgs) == 1
+    assert "BỊ CHẶN" in sent_msgs[0]
+
+    # Nhịp 2 không có tín hiệu mới + bật notify_heartbeat(0) -> gửi 1 HEARTBEAT
+    monkeypatch.setattr(afw, "find_ml_signal_trades", lambda *a, **kw: [])
+    r_hb1 = afw.run_forward_tick(
+        bars=df,
+        balance=5000.0,
+        tracker=tracker,
+        notify_telegram=True,
+        notify_heartbeat=True,
+        heartbeat_minutes=0,
+        use_closed_bar_only=True,
+        calendar_events=(),
+        calendar_healthy=True,
+    )
+    assert r_hb1["heartbeat_now"] is not None
+    assert len(sent_msgs) == 2
+    assert "HEARTBEAT" in sent_msgs[1]
+
+    # Nhịp 3 với heartbeat_minutes=60 -> KHÔNG gửi trùng HEARTBEAT ngay lập tức
+    r_hb2 = afw.run_forward_tick(
+        bars=df,
+        balance=5000.0,
+        tracker=tracker,
+        notify_telegram=True,
+        notify_heartbeat=True,
+        heartbeat_minutes=60,
+        use_closed_bar_only=True,
+        calendar_events=(),
+        calendar_healthy=True,
+    )
+    assert r_hb2["heartbeat_now"] is None
+    assert len(sent_msgs) == 2
+
+    ev_types = [ev.get("event_type") for ev in tracker.summary()["recent_events"]]
+    assert "SIGNAL_BLOCKED" in ev_types and "HEARTBEAT" in ev_types
+
+
+def test_chart_indicators_causal_and_telegram_test_endpoint(monkeypatch):
+    """Kiểm tra compute_chart_indicators (causal + BB/RSI/ADX chuẩn), /api/status và POST /api/gold/telegram/test."""
+    import os
+    import re
+    import threading
+    from http.server import ThreadingHTTPServer
+    import requests
+    import config
+    import dashboard_server as ds
+
+    idx = pd.date_range("2025-05-01 00:00", periods=260, freq="15min")
+    t = np.arange(len(idx), dtype=float)
+    close = 3300.0 + 0.08 * t + 6.0 * np.sin(2.0 * np.pi * t / 24.0)
+    open_p = np.roll(close, 1)
+    open_p[0] = close[0]
+    df = pd.DataFrame(
+        {
+            "open": open_p,
+            "high": np.maximum(open_p, close) + 2.0,
+            "low": np.minimum(open_p, close) - 2.0,
+            "close": close,
+            "volume": 120.0,
+        },
+        index=idx,
+    )
+    ind_full = ds.compute_chart_indicators(df, df.iloc[-80:])
+    assert set(("ema20", "ema50", "ema200", "bb_upper", "bb_mid", "bb_lower", "rsi14", "atr14", "adx14")).issubset(ind_full.keys())
+    assert len(ind_full["ema20"]) == 80
+    assert len(ind_full["rsi14"]) == 80
+    for u, m, l in zip(ind_full["bb_upper"], ind_full["bb_mid"], ind_full["bb_lower"]):
+        assert u["value"] >= m["value"] >= l["value"]
+    for p in ind_full["rsi14"]:
+        assert 0.0 <= p["value"] <= 100.0
+    for p in ind_full["adx14"]:
+        assert 0.0 <= p["value"] <= 100.0
+
+    # Kiểm tra causal: cắt bỏ 20 nến tương lai thì các giá trị trước điểm cắt giữ nguyên
+    cut_df = df.iloc[:-20]
+    ind_cut = ds.compute_chart_indicators(cut_df, cut_df.iloc[-40:])
+    shared_ts = {p["time"]: p["value"] for p in ind_full["ema20"]}
+    for p in ind_cut["ema20"]:
+        assert p["value"] == shared_ts[p["time"]]
+
+    monkeypatch.setattr(config, "DASHBOARD_API_TOKEN", "tok-notify-1")
+    monkeypatch.setattr(config, "TELEGRAM_BOT_TOKEN", "123456:SECRET_TEST_TOK")
+    monkeypatch.setattr(config, "TELEGRAM_CHAT_ID", "777888")
+    monkeypatch.setattr(ds, "fetch_live_gold_m15", lambda **kw: (df, "MockFeed"))
+    monkeypatch.setattr(ds, "get_cached_calendar_status", lambda: ([], True, None))
+
+    sent_texts: list[str] = []
+    monkeypatch.setattr(ds, "send_telegram_message", lambda text, **kw: (sent_texts.append(text), {"sent": True})[1])
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), ds.DashboardHandler)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        st_resp = requests.get(f"http://127.0.0.1:{port}/api/status", timeout=5)
+        assert st_resp.status_code == 200
+        assert st_resp.json()["telegram_configured"] is True
+        assert "SECRET_TEST_TOK" not in st_resp.text
+
+        ch = requests.get(f"http://127.0.0.1:{port}/api/gold/chart?tf=M15&bars=80&source=TV_FX_IDC", timeout=8).json()
+        assert "indicators" in ch and len(ch["indicators"]["ema20"]) == len(ch["candles"])
+
+        unauth = requests.post(f"http://127.0.0.1:{port}/api/gold/telegram/test", json={}, timeout=5)
+        assert unauth.status_code == 401
+
+        ok = requests.post(
+            f"http://127.0.0.1:{port}/api/gold/telegram/test",
+            headers={"X-API-Token": "tok-notify-1"},
+            json={"source": "TV_FX_IDC"},
+            timeout=8,
+        ).json()
+        assert ok["sent"] is True
+        assert len(sent_texts) == 1 and "TEST CẢNH BÁO" in sent_texts[0]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    index_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dashboard", "index.html")
+    with open(index_path, "r", encoding="utf-8") as f:
+        html = f.read()
+    for token in (
+        "notifyBellBtn",
+        "telegramCfgBadge",
+        "testTelegramBtn",
+        "testWebNotifyBtn",
+        "/api/gold/telegram/test",
+        "indEmaChk",
+        "indBbChk",
+        "indRsiChk",
+        "rsiChartContainer",
+        "customIndicatorCode",
+        "runCustomIndBtn",
+        "exportPineBtn",
+        "buildPineScriptV5",
+        "playAlertChime",
+    ):
+        assert token in html
+    assert "<h1>" in html and "<h2>" in html
+    assert re.search(r"<h[3-6]\b", html, flags=re.IGNORECASE) is None

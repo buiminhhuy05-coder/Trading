@@ -182,10 +182,29 @@ def build_gold_briefing(
     }
 
 
+def _resolve_telegram_credentials(
+    bot_token: str | None = None,
+    chat_id: str | None = None,
+) -> tuple[str, str]:
+    """Đọc Telegram token/chat_id từ tham số, config hoặc biến môi trường runtime."""
+    import os
+
+    cfg_token = str(getattr(config, "TELEGRAM_BOT_TOKEN", "") or "")
+    cfg_chat = str(getattr(config, "TELEGRAM_CHAT_ID", "") or "")
+    token = bot_token if bot_token is not None else (cfg_token or os.getenv("TELEGRAM_BOT_TOKEN", ""))
+    target_chat = chat_id if chat_id is not None else (cfg_chat or os.getenv("TELEGRAM_CHAT_ID", ""))
+    return str(token).strip(), str(target_chat).strip()
+
+
+def is_telegram_configured() -> bool:
+    """Trả về True khi cả TELEGRAM_BOT_TOKEN và TELEGRAM_CHAT_ID đều đã sẵn sàng."""
+    token, chat_id = _resolve_telegram_credentials()
+    return bool(token and chat_id)
+
+
 def send_telegram_message(text: str, bot_token: str | None = None, chat_id: str | None = None) -> dict:
     """Gửi tin nhắn văn bản tới Telegram nếu đã cấu hình TELEGRAM_BOT_TOKEN và TELEGRAM_CHAT_ID."""
-    token = (bot_token if bot_token is not None else config.TELEGRAM_BOT_TOKEN).strip()
-    target_chat = (chat_id if chat_id is not None else config.TELEGRAM_CHAT_ID).strip()
+    token, target_chat = _resolve_telegram_credentials(bot_token=bot_token, chat_id=chat_id)
     if not token or not target_chat:
         return {
             "sent": False,
@@ -199,7 +218,18 @@ def send_telegram_message(text: str, bot_token: str | None = None, chat_id: str 
             json={"chat_id": target_chat, "text": text},
             timeout=8,
         )
-        resp.raise_for_status()
+        if not resp.ok:
+            try:
+                err_payload = resp.json()
+                desc = err_payload.get("description") or resp.text
+            except Exception:
+                desc = resp.text
+            return {
+                "sent": False,
+                "status_code": resp.status_code,
+                "reason": f"Telegram HTTP {resp.status_code}: {desc}",
+            }
         return {"sent": True, "response": resp.json()}
     except Exception as exc:
-        return {"sent": False, "reason": str(exc)}
+        safe_err = str(exc).replace(token, "***") if token else str(exc)
+        return {"sent": False, "reason": safe_err}

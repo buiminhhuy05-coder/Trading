@@ -154,11 +154,26 @@
         align-items: center;
       }
 
+      #botChartStack {
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
       #chartContainer {
         width: 100%;
-        height: 470px;
+        height: 410px;
         border-radius: 10px;
         overflow: hidden;
+      }
+
+      #rsiChartContainer {
+        width: 100%;
+        height: 120px;
+        border-radius: 10px;
+        overflow: hidden;
+        border: 1px solid var(--border);
       }
 
       #tvWidgetContainer {
@@ -281,8 +296,75 @@
 
       .muted { color: var(--muted); font-size: 0.82rem; }
 
+      .studio-grid {
+        display: grid;
+        grid-template-columns: 1.35fr 0.65fr;
+        gap: 14px;
+      }
+
+      textarea.ind-editor {
+        width: 100%;
+        min-height: 230px;
+        background: #070b14;
+        color: #dbeafe;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 12px;
+        font-family: "Consolas", "Monaco", monospace;
+        font-size: 0.8rem;
+        line-height: 1.48;
+        resize: vertical;
+      }
+
+      pre.ind-console {
+        background: #060912;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 10px;
+        font-family: "Consolas", "Monaco", monospace;
+        font-size: 0.76rem;
+        color: #9fb4d4;
+        margin: 8px 0 0 0;
+        max-height: 115px;
+        overflow-y: auto;
+        white-space: pre-wrap;
+      }
+
+      .notify-item {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 10px;
+        background: rgba(22, 32, 56, 0.65);
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        padding: 8px 12px;
+        font-size: 0.8rem;
+      }
+
+      #toastContainer {
+        position: fixed;
+        right: 18px;
+        bottom: 18px;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        max-width: 360px;
+      }
+
+      .toast-card {
+        background: rgba(15, 23, 42, 0.97);
+        border: 1px solid rgba(90, 169, 255, 0.55);
+        border-radius: 10px;
+        padding: 11px 14px;
+        box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+        font-size: 0.82rem;
+        line-height: 1.4;
+      }
+
       @media (max-width: 1100px) {
-        .main-layout, .bottom-grid {
+        .main-layout, .bottom-grid, .studio-grid {
           grid-template-columns: 1fr;
         }
       }
@@ -340,6 +422,8 @@
           <option value="0.02">2.0%</option>
         </select>
 
+        <button id="notifyBellBtn" title="Bật/tắt âm thanh chuông & thông báo trình duyệt khi có tín hiệu BUY/SELL mới hoặc Forward đóng/mở lệnh">🔔 Thông báo Web: TẮT</button>
+        <span id="telegramCfgBadge" class="badge" style="background:rgba(142,166,200,0.12); color:var(--muted); border-color:rgba(142,166,200,0.3);">✈️ TG: --</span>
         <button class="live-on" id="autoPollBtn">🔄 Realtime 10s: BẬT</button>
         <div id="liveBadge" class="badge">LIVE REALTIME</div>
       </div>
@@ -395,13 +479,19 @@
             <span><i class="dot" style="background:#3ddc97"></i>Hỗ trợ chính (S1–S2)</span>
             <span><i class="dot" style="background:#5aa9ff"></i>Mũi tên: Tín hiệu tại vùng cản</span>
           </div>
-          <div style="display:flex; gap:8px; align-items:center;">
-            <label style="cursor:pointer;"><input type="checkbox" id="showExtraLevelsChk" style="padding:0; vertical-align:middle;" /> Hiện thêm R3/S3 &amp; Đỉnh/Đáy ngày</label>
+          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+            <label style="cursor:pointer;"><input type="checkbox" id="indEmaChk" checked style="padding:0; vertical-align:middle;" /> EMA 20/50/200</label>
+            <label style="cursor:pointer;"><input type="checkbox" id="indBbChk" style="padding:0; vertical-align:middle;" /> BB (20,2)</label>
+            <label style="cursor:pointer;"><input type="checkbox" id="indRsiChk" checked style="padding:0; vertical-align:middle;" /> RSI (14)</label>
+            <label style="cursor:pointer;"><input type="checkbox" id="showExtraLevelsChk" style="padding:0; vertical-align:middle;" /> R3/S3 &amp; Đỉnh/Đáy ngày</label>
             <button id="clearTradeLinesBtn" style="padding:4px 8px; font-size:0.75rem; display:none;">✖ Ẩn vạch SL/TP</button>
           </div>
         </div>
         <div id="chartsWrapper" class="charts-wrapper">
-          <div id="chartContainer"></div>
+          <div id="botChartStack">
+            <div id="chartContainer"></div>
+            <div id="rsiChartContainer"></div>
+          </div>
           <div id="tvWidgetContainer">
             <tv-advanced-chart symbol="FX_IDC:XAUUSD" interval="15" timezone="Asia/Ho_Chi_Minh" theme="dark" allow-symbol-change></tv-advanced-chart>
           </div>
@@ -455,6 +545,7 @@
           <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
             <button id="copyBriefingBtn">Copy</button>
             <button class="primary" id="sendTelegramBtn">Gửi Telegram</button>
+            <button id="testTelegramBtn" title="Gửi 1 tin nhắn Ping thử kết nối Telegram + giá/ML hiện tại">🧪 Test Telegram</button>
             <select id="mt5OrderTypeSelect" title="Kiểu lệnh MT5: MARKET (khớp ngay), LIMIT (chờ hồi về S/R), STOP (chờ phá vỡ)">
               <option value="MARKET" selected>MARKET</option>
               <option value="LIMIT">LIMIT</option>
@@ -503,6 +594,64 @@
     </div>
 
     <div style="margin-top: 16px;">
+      <div class="panel" id="notifyCenterPanel">
+        <h2>
+          <span>🔔 Trung Tâm Thông Báo (Telegram + Chuông Web + Browser Alert)</span>
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <span id="notifyPermBadge" class="muted">Quyền trình duyệt: --</span>
+            <button id="testWebNotifyBtn" title="Phát âm thanh chuông và hiện popup thử nghiệm ngay trên trình duyệt">🔊 Thử Chuông &amp; Popup</button>
+          </div>
+        </h2>
+        <div id="notifyFeedEmpty" class="muted" style="margin-bottom:8px;">
+          Đang theo dõi tín hiệu ML_SIGNAL, sự kiện đóng/mở Forward Paper và trạng thái gửi Telegram...
+        </div>
+        <div id="notifyFeedList" style="display:flex; flex-direction:column; gap:6px; max-height:220px; overflow-y:auto;"></div>
+      </div>
+    </div>
+
+    <div style="margin-top: 16px;">
+      <div class="panel" id="customIndicatorPanel">
+        <h2>
+          <span>💻 Code Chỉ Báo Trên Web (Custom Indicator Studio &amp; Pine Script v5)</span>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            <select id="indPresetSelect" title="Chọn mẫu code chỉ báo dựng sẵn">
+              <option value="ema_cross" selected>Mẫu 1: EMA 9/21 Cross + Mũi tên</option>
+              <option value="donchian">Mẫu 2: Donchian Channel 20 Breakout</option>
+              <option value="atr_band">Mẫu 3: SMA 20 ± 2×ATR(14) Envelope</option>
+              <option value="rsi_ob_os">Mẫu 4: RSI(14) Quá Mua/Bán (30/70) + Cross</option>
+            </select>
+            <button class="primary" id="runCustomIndBtn">▶ Chạy Chỉ Báo</button>
+            <button id="clearCustomIndBtn">✖ Xóa khỏi Biểu Đồ</button>
+            <button id="exportPineBtn" title="Sinh và copy Pine Script v5 kèm vùng S/R R1-R2/S1-S2 để dán lên TradingView">🍍 Copy Pine Script v5</button>
+          </div>
+        </h2>
+        <div id="customIndStatus" class="muted" style="margin-bottom:10px;">
+          Chạy hoàn toàn trên trình duyệt (client-side), tự cập nhật theo nến Realtime mỗi 10s và lưu code vào localStorage.
+        </div>
+        <div class="studio-grid">
+          <div>
+            <textarea id="customIndicatorCode" class="ind-editor" spellcheck="false"></textarea>
+            <pre id="customIndConsole" class="ind-console">[Console] Sẵn sàng. Nhấn "▶ Chạy Chỉ Báo" để vẽ lên Biểu đồ Bot AI.</pre>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            <div style="background:#070b14; border:1px solid var(--border); border-radius:10px; padding:12px; font-size:0.79rem; line-height:1.55;">
+              <div class="label" style="margin-bottom:6px;">API Hàm Hỗ Trợ Sẵn Có</div>
+              <div><code>opens, highs, lows, closes, volumes, times</code> — Mảng giá nến hiện tại</div>
+              <div><code>sma(arr, n)</code>, <code>ema(arr, n)</code>, <code>rsi(arr, n)</code>, <code>atr(n)</code></div>
+              <div><code>stdev(arr, n)</code>, <code>highest(arr, n)</code>, <code>lowest(arr, n)</code></div>
+              <div><code>crossover(a, b)</code>, <code>crossunder(a, b)</code></div>
+              <div><code>plot(name, arr, color, opts)</code> — Vẽ đường (<code>{ pane: 'rsi', lineWidth: 2, dashed: true }</code>)</div>
+              <div><code>markSignal(i, 'BUY'|'SELL', text)</code> — Đánh dấu mũi tên lên nến</div>
+              <div><code>alertSignal(i, 'BUY'|'SELL', msg)</code> — Phát chuông/popup ở nến cuối</div>
+              <div><code>print(...)</code> — Ghi log xuống Console bên trái</div>
+            </div>
+            <pre id="pinePreviewBox" class="ind-console" style="display:none; max-height:190px; color:#a7f3d0;"></pre>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div style="margin-top: 16px;">
       <div class="panel">
         <h2>
           <span>Thống Kê Khung Giờ Biến Động Mạnh Nhất (Giờ VN UTC+7)</span>
@@ -512,13 +661,29 @@
         <div id="hourlyLegend" class="muted" style="margin-top:8px;"></div>
       </div>
     </div>
+    <div id="toastContainer"></div>
 
     <script>
       let chart = null;
       let candleSeries = null;
       let volumeSeries = null;
+      let rsiChart = null;
+      let rsiSeries = null;
+      let ema20Series = null;
+      let ema50Series = null;
+      let ema200Series = null;
+      let bbUpperSeries = null;
+      let bbMidSeries = null;
+      let bbLowerSeries = null;
       let priceLines = [];
       let tradeLines = [];
+      let latestStrategyMarkers = [];
+      let customMainSeries = [];
+      let customRsiSeries = [];
+      let customMarkers = [];
+      let customIndicatorActive = false;
+      let latestVnCandles = [];
+      let isSyncingRange = false;
       let autoPollEnabled = true;
       let pollTimer = null;
       let firstLoad = true;
@@ -526,6 +691,11 @@
       let latestBriefingPlans = null;
       let latestChartData = null;
       let chartFetchController = null;
+      let webNotifyEnabled = localStorage.getItem('xau_web_notify_enabled') === '1';
+      let localUiAlerts = [];
+      const seenUiAlertKeys = new Set();
+      let hasSeededUiAlerts = false;
+      let lastCustomAlertKey = '';
 
       function initChart() {
         const container = document.getElementById('chartContainer');
@@ -556,6 +726,20 @@
           wickDownColor: '#ff5d73',
         });
 
+        const lineOpts = (color, width = 1, style = LightweightCharts.LineStyle.Solid) => ({
+          color,
+          lineWidth: width,
+          lineStyle: style,
+          lastValueVisible: false,
+          priceLineVisible: false,
+        });
+        ema20Series = chart.addLineSeries(lineOpts('#38bdf8', 1));
+        ema50Series = chart.addLineSeries(lineOpts('#facc15', 1));
+        ema200Series = chart.addLineSeries(lineOpts('#c084fc', 2));
+        bbUpperSeries = chart.addLineSeries(lineOpts('rgba(148, 163, 184, 0.65)', 1, LightweightCharts.LineStyle.Dashed));
+        bbMidSeries = chart.addLineSeries(lineOpts('rgba(148, 163, 184, 0.45)', 1, LightweightCharts.LineStyle.Dotted));
+        bbLowerSeries = chart.addLineSeries(lineOpts('rgba(148, 163, 184, 0.65)', 1, LightweightCharts.LineStyle.Dashed));
+
         volumeSeries = chart.addHistogramSeries({
           priceFormat: { type: 'volume' },
           priceScaleId: '',
@@ -564,8 +748,54 @@
           scaleMargins: { top: 0.82, bottom: 0 },
         });
 
+        const rsiContainer = document.getElementById('rsiChartContainer');
+        rsiChart = LightweightCharts.createChart(rsiContainer, {
+          layout: {
+            background: { type: 'solid', color: '#070c17' },
+            textColor: '#9fb4d4',
+          },
+          grid: {
+            vertLines: { color: 'rgba(255, 255, 255, 0.04)' },
+            horzLines: { color: 'rgba(255, 255, 255, 0.04)' },
+          },
+          crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+          rightPriceScale: { borderColor: 'rgba(255, 255, 255, 0.12)' },
+          timeScale: {
+            borderColor: 'rgba(255, 255, 255, 0.12)',
+            timeVisible: true,
+            secondsVisible: false,
+          },
+        });
+        rsiSeries = rsiChart.addLineSeries({
+          color: '#a78bfa',
+          lineWidth: 2,
+          priceLineVisible: false,
+          lastValueVisible: true,
+        });
+        rsiSeries.createPriceLine({ price: 70, color: 'rgba(255, 93, 115, 0.6)', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: false, title: '70' });
+        rsiSeries.createPriceLine({ price: 50, color: 'rgba(142, 166, 200, 0.35)', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dotted, axisLabelVisible: false, title: '50' });
+        rsiSeries.createPriceLine({ price: 30, color: 'rgba(61, 220, 151, 0.6)', lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: false, title: '30' });
+
+        chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+          if (isSyncingRange || !range || !rsiChart) return;
+          isSyncingRange = true;
+          try { rsiChart.timeScale().setVisibleLogicalRange(range); } catch (_) {}
+          isSyncingRange = false;
+        });
+        rsiChart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+          if (isSyncingRange || !range || !chart) return;
+          isSyncingRange = true;
+          try { chart.timeScale().setVisibleLogicalRange(range); } catch (_) {}
+          isSyncingRange = false;
+        });
+
         window.addEventListener('resize', () => {
-          chart.applyOptions({ width: container.clientWidth, height: container.clientHeight });
+          if (chart && container.clientWidth > 0) {
+            chart.applyOptions({ width: container.clientWidth, height: container.clientHeight });
+          }
+          if (rsiChart && rsiContainer.clientWidth > 0) {
+            rsiChart.applyOptions({ width: rsiContainer.clientWidth, height: rsiContainer.clientHeight });
+          }
         });
       }
 
@@ -633,6 +863,517 @@
             }
           }
         }
+      }
+
+      function syncCombinedMarkers() {
+        if (!candleSeries) return;
+        const merged = [...latestStrategyMarkers, ...customMarkers]
+          .filter((m) => m && Number.isFinite(m.time))
+          .sort((a, b) => a.time - b.time);
+        candleSeries.setMarkers(merged);
+      }
+
+      function renderBuiltInIndicators(data) {
+        const ind = (data && data.indicators) || {};
+        const showEma = document.getElementById('indEmaChk')?.checked ?? true;
+        const showBb = document.getElementById('indBbChk')?.checked ?? false;
+        const showRsi = document.getElementById('indRsiChk')?.checked ?? true;
+        localStorage.setItem('xau_ind_ema', showEma ? '1' : '0');
+        localStorage.setItem('xau_ind_bb', showBb ? '1' : '0');
+        localStorage.setItem('xau_ind_rsi', showRsi ? '1' : '0');
+
+        const mapPts = (arr) => (arr || []).map((p) => ({ time: p.time + VN_OFFSET_SEC, value: p.value }));
+        if (ema20Series) ema20Series.setData(showEma ? mapPts(ind.ema20) : []);
+        if (ema50Series) ema50Series.setData(showEma ? mapPts(ind.ema50) : []);
+        if (ema200Series) ema200Series.setData(showEma ? mapPts(ind.ema200) : []);
+        if (bbUpperSeries) bbUpperSeries.setData(showBb ? mapPts(ind.bb_upper) : []);
+        if (bbMidSeries) bbMidSeries.setData(showBb ? mapPts(ind.bb_mid) : []);
+        if (bbLowerSeries) bbLowerSeries.setData(showBb ? mapPts(ind.bb_lower) : []);
+
+        const rsiEl = document.getElementById('rsiChartContainer');
+        if (rsiEl) {
+          rsiEl.style.display = showRsi ? 'block' : 'none';
+          if (rsiSeries) rsiSeries.setData(showRsi ? mapPts(ind.rsi14) : []);
+          if (showRsi && rsiChart && rsiEl.clientWidth > 0) {
+            rsiChart.applyOptions({ width: rsiEl.clientWidth, height: rsiEl.clientHeight });
+          }
+        }
+      }
+
+      function playAlertChime(kind = 'INFO') {
+        if (!webNotifyEnabled) return;
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          const ctx = new AudioCtx();
+          const tones = kind === 'BUY' || kind === 'WIN'
+            ? [587.33, 880.0]
+            : kind === 'SELL' || kind === 'LOSS'
+              ? [783.99, 523.25]
+              : kind === 'WARN'
+                ? [440.0, 369.99]
+                : [659.25, 783.99];
+          tones.forEach((freq, idx) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.value = freq;
+            const start = ctx.currentTime + idx * 0.14;
+            gain.gain.setValueAtTime(0.001, start);
+            gain.gain.exponentialRampToValueAtTime(0.11, start + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.001, start + 0.13);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(start);
+            osc.stop(start + 0.14);
+          });
+        } catch (_) {}
+      }
+
+      function showToast(title, body, tone = 'blue') {
+        const box = document.getElementById('toastContainer');
+        if (!box) return;
+        const card = document.createElement('div');
+        card.className = 'toast-card';
+        const borderMap = {
+          positive: 'rgba(61, 220, 151, 0.65)',
+          negative: 'rgba(255, 93, 115, 0.65)',
+          neutral: 'rgba(244, 211, 94, 0.65)',
+          blue: 'rgba(90, 169, 255, 0.65)',
+        };
+        card.style.borderColor = borderMap[tone] || borderMap.blue;
+        card.innerHTML = `
+          <div style="display:flex; justify-content:space-between; gap:8px; margin-bottom:4px;">
+            <strong class="${escapeHtml(tone)}">${escapeHtml(title)}</strong>
+            <button style="padding:1px 6px; font-size:0.7rem;" onclick="this.closest('.toast-card').remove()">✕</button>
+          </div>
+          <div style="color:#d7e6ff;">${escapeHtml(body)}</div>`;
+        box.prepend(card);
+        while (box.children.length > 4) box.lastElementChild.remove();
+        setTimeout(() => { if (card.parentNode) card.remove(); }, 9000);
+      }
+
+      function refreshNotifyControls() {
+        const bellBtn = document.getElementById('notifyBellBtn');
+        const permBadge = document.getElementById('notifyPermBadge');
+        if (bellBtn) {
+          bellBtn.textContent = webNotifyEnabled ? '🔔 Thông báo Web: BẬT' : '🔕 Thông báo Web: TẮT';
+          bellBtn.className = webNotifyEnabled ? 'live-on' : '';
+        }
+        if (permBadge) {
+          const perm = typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
+          const permLabel = perm === 'granted' ? 'Đã cấp quyền Popup' : perm === 'denied' ? 'Bị chặn Popup' : perm === 'default' ? 'Chưa cấp quyền' : 'Không hỗ trợ Notification API';
+          permBadge.textContent = `Trình duyệt: ${permLabel}`;
+        }
+      }
+
+      function emitWebAlert({ title, body, kind = 'INFO', tone = 'blue', badge = 'ALERT', timeIso = null }) {
+        const ts = timeIso || new Date().toISOString();
+        localUiAlerts.unshift({ title, body, tone, badge, ts });
+        localUiAlerts = localUiAlerts.slice(0, 20);
+        showToast(title, body, tone);
+        playAlertChime(kind);
+        if (webNotifyEnabled && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          try { new Notification(title, { body }); } catch (_) {}
+        }
+      }
+
+      function formatForwardEventItem(ev) {
+        const typ = ev.event_type || 'EVENT';
+        if (typ === 'PAPER_OPENED') {
+          return {
+            badge: 'MỞ LỆNH',
+            tone: ev.side === 'BUY' ? 'positive' : 'negative',
+            title: `📈 Forward Mở ${ev.side} (${ev.strategy}) @ $${Number(ev.entry_price || 0).toFixed(2)}`,
+            body: `SL $${Number(ev.stop_loss || 0).toFixed(2)} | TP $${Number(ev.take_profit || 0).toFixed(2)} | ${Number(ev.lot_size || 0).toFixed(2)} lot`,
+            ts: ev.timestamp_utc,
+            kind: ev.side || 'INFO',
+          };
+        }
+        if (typ === 'PAPER_CLOSED') {
+          const pnl = Number(ev.net_pnl_usd || 0);
+          const isWin = pnl > 0;
+          return {
+            badge: isWin ? 'CHỐT LỜI' : 'CẮT LỖ',
+            tone: isWin ? 'positive' : 'negative',
+            title: `🏁 Forward Đóng ${ev.side} — ${ev.outcome} (${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)})`,
+            body: `Entry $${Number(ev.entry_price || 0).toFixed(2)} → Exit $${Number(ev.exit_price || 0).toFixed(2)} (${Number(ev.r_multiple || 0).toFixed(2)}R)`,
+            ts: ev.timestamp_utc,
+            kind: isWin ? 'WIN' : 'LOSS',
+          };
+        }
+        if (typ === 'SIGNAL_BLOCKED') {
+          return {
+            badge: 'BỊ CHẶN',
+            tone: 'neutral',
+            title: `⚠️ Tín hiệu ${ev.side} (${ev.strategy}) bị chặn bởi Gate`,
+            body: (ev.reasons || []).join(' • ') || 'Risk/News Gate',
+            ts: ev.timestamp_utc,
+            kind: 'WARN',
+          };
+        }
+        return {
+          badge: 'HEARTBEAT',
+          tone: 'blue',
+          title: `💓 Heartbeat XAUUSD @ $${Number(ev.spot_price || 0).toFixed(2)}`,
+          body: `ML: ${ev.ml_action || 'WAIT'} | Vị thế: ${ev.open_side || 'Trống'}`,
+          ts: ev.timestamp_utc,
+          kind: 'INFO',
+        };
+      }
+
+      function renderNotificationCenter(fwd) {
+        const listEl = document.getElementById('notifyFeedList');
+        const emptyEl = document.getElementById('notifyFeedEmpty');
+        if (!listEl || !emptyEl) return;
+        const serverItems = ((fwd && fwd.recent_events) || []).map((ev) => formatForwardEventItem(ev));
+        const combined = [...localUiAlerts, ...serverItems]
+          .sort((a, b) => String(b.ts || '').localeCompare(String(a.ts || '')))
+          .slice(0, 15);
+        if (!combined.length) {
+          emptyEl.style.display = 'block';
+          emptyEl.textContent = 'Chưa có sự kiện thông báo mới. Bấm "🔊 Thử Chuông & Popup" hoặc "🧪 Test Telegram" để kiểm tra.';
+          listEl.innerHTML = '';
+          return;
+        }
+        emptyEl.style.display = 'none';
+        listEl.innerHTML = combined.map((it) => {
+          const pillCls = it.tone === 'positive' ? 'pill-s' : it.tone === 'negative' ? 'pill-r' : 'pill-t';
+          return `
+            <div class="notify-item">
+              <div>
+                <div><span class="pill ${pillCls}">${escapeHtml(it.badge)}</span> <strong class="${escapeHtml(it.tone)}">${escapeHtml(it.title)}</strong></div>
+                <div class="muted" style="margin-top:3px;">${escapeHtml(it.body)}</div>
+              </div>
+              <div class="muted" style="white-space:nowrap;">${escapeHtml(formatVnTime(it.ts))}</div>
+            </div>`;
+        }).join('');
+      }
+
+      function checkRealtimeAlerts(data) {
+        const fwd = data && data.forward_summary;
+        const events = (fwd && fwd.recent_events) || [];
+        const ml = (data && data.ml_forecast) || {};
+        const spot = Number((data && data.sr_map && data.sr_map.price) || 0);
+
+        if (!hasSeededUiAlerts) {
+          events.forEach((ev) => {
+            if (ev.id) seenUiAlertKeys.add(`ev:${ev.id}`);
+          });
+          if (ml.ml_signal_action && ml.based_on_closed_bar) {
+            seenUiAlertKeys.add(`ml:${ml.based_on_closed_bar}:${ml.ml_signal_action}`);
+          }
+          hasSeededUiAlerts = true;
+          renderNotificationCenter(fwd);
+          return;
+        }
+
+        events.forEach((ev) => {
+          if (!ev.id) return;
+          const k = `ev:${ev.id}`;
+          if (!seenUiAlertKeys.has(k)) {
+            seenUiAlertKeys.add(k);
+            const item = formatForwardEventItem(ev);
+            emitWebAlert({ title: item.title, body: item.body, kind: item.kind, tone: item.tone, badge: item.badge, timeIso: ev.timestamp_utc });
+          }
+        });
+
+        if (ml.ml_signal_action && ml.ml_signal_action !== 'WAIT' && ml.based_on_closed_bar) {
+          const mlKey = `ml:${ml.based_on_closed_bar}:${ml.ml_signal_action}`;
+          if (!seenUiAlertKeys.has(mlKey)) {
+            seenUiAlertKeys.add(mlKey);
+            const side = ml.ml_signal_action;
+            emitWebAlert({
+              title: `🤖 Tín Hiệu ML_SIGNAL MỚI: ${side} XAUUSD`,
+              body: `Spot $${spot.toFixed(2)} | E[R] BUY ${ml.ml_pred_r_buy}R / SELL ${ml.ml_pred_r_sell}R | Vol ~$${ml.expected_range_usd}`,
+              kind: side,
+              tone: side === 'BUY' ? 'positive' : 'negative',
+              badge: `ML ${side}`,
+            });
+          }
+        }
+        renderNotificationCenter(fwd);
+      }
+
+      const IND_PRESETS = {
+        ema_cross: `// Mẫu 1: EMA 9 cắt EMA 21 + Bắn mũi tên BUY/SELL trên nến\nconst emaFast = ema(closes, 9);\nconst emaSlow = ema(closes, 21);\nplot('EMA 9', emaFast, '#22d3ee', { lineWidth: 2 });\nplot('EMA 21', emaSlow, '#fb923c', { lineWidth: 2 });\n\nconst bull = crossover(emaFast, emaSlow);\nconst bear = crossunder(emaFast, emaSlow);\nlet hits = 0;\nfor (let i = 0; i < closes.length; i++) {\n  if (bull[i]) { markSignal(i, 'BUY', 'X9/21'); alertSignal(i, 'BUY', 'EMA 9 cắt lên EMA 21 @ $' + closes[i].toFixed(2)); hits++; }\n  if (bear[i]) { markSignal(i, 'SELL', 'X9/21'); alertSignal(i, 'SELL', 'EMA 9 cắt xuống EMA 21 @ $' + closes[i].toFixed(2)); hits++; }\n}\nprint('EMA 9/21 hoàn tất. Số điểm giao cắt:', hits, '| Giá cuối:', closes[closes.length - 1]);`,
+        donchian: `// Mẫu 2: Donchian Channel 20 Breakout (Đỉnh/Đáy 20 nến)\nconst hi20 = highest(highs, 20);\nconst lo20 = lowest(lows, 20);\nconst mid20 = hi20.map((h, i) => (h !== null && lo20[i] !== null ? (h + lo20[i]) / 2 : null));\nplot('Donchian High', hi20, '#3ddc97', { lineWidth: 1, dashed: true });\nplot('Donchian Mid', mid20, '#f4d35e', { lineWidth: 1 });\nplot('Donchian Low', lo20, '#ff5d73', { lineWidth: 1, dashed: true });\n\nfor (let i = 21; i < closes.length; i++) {\n  if (hi20[i - 1] !== null && closes[i] > hi20[i - 1] && closes[i - 1] <= hi20[i - 1]) {\n    markSignal(i, 'BUY', 'BO+20');\n  } else if (lo20[i - 1] !== null && closes[i] < lo20[i - 1] && closes[i - 1] >= lo20[i - 1]) {\n    markSignal(i, 'SELL', 'BO-20');\n  }\n}\nprint('Donchian 20 hiện tại: High=', hi20[closes.length - 1]?.toFixed(2), 'Low=', lo20[closes.length - 1]?.toFixed(2));`,
+        atr_band: `// Mẫu 3: Keltner / Volatility Envelope SMA 20 ± 2×ATR(14)\nconst basis = sma(closes, 20);\nconst atr14 = atr(14);\nconst upper = basis.map((m, i) => (m !== null && atr14[i] !== null ? m + 2.0 * atr14[i] : null));\nconst lower = basis.map((m, i) => (m !== null && atr14[i] !== null ? m - 2.0 * atr14[i] : null));\nplot('SMA 20', basis, '#5aa9ff', { lineWidth: 2 });\nplot('+2 ATR', upper, '#ff5d73', { lineWidth: 1, dashed: true });\nplot('-2 ATR', lower, '#3ddc97', { lineWidth: 1, dashed: true });\nprint('ATR(14) cuối:', atr14[atr14.length - 1]?.toFixed(2), '| Upper:', upper[upper.length - 1]?.toFixed(2));`,
+        rsi_ob_os: `// Mẫu 4: RSI(14) Smooth EMA(9) vẽ trên ngăn RSI + Bắt điểm đảo chiều 30/70\nconst r = rsi(closes, 14);\nconst rMa = ema(r.map((x) => (x === null ? 50 : x)), 9);\nplot('RSI Signal EMA9', rMa, '#f4d35e', { pane: 'rsi', lineWidth: 2 });\nfor (let i = 15; i < r.length; i++) {\n  if (r[i - 1] !== null && r[i] !== null && r[i - 1] < 30 && r[i] >= 30) markSignal(i, 'BUY', 'RSI30');\n  if (r[i - 1] !== null && r[i] !== null && r[i - 1] > 70 && r[i] <= 70) markSignal(i, 'SELL', 'RSI70');\n}\nprint('RSI(14) hiện tại:', r[r.length - 1]?.toFixed(2));`,
+      };
+
+      const IND_HELPERS = {
+        sma(arr, period) {
+          const n = Math.max(1, Math.floor(period));
+          const out = new Array(arr.length).fill(null);
+          let sum = 0;
+          for (let i = 0; i < arr.length; i++) {
+            const v = Number(arr[i]);
+            sum += Number.isFinite(v) ? v : 0;
+            if (i >= n) sum -= Number.isFinite(Number(arr[i - n])) ? Number(arr[i - n]) : 0;
+            if (i >= n - 1) out[i] = sum / n;
+          }
+          return out;
+        },
+        ema(arr, period) {
+          const n = Math.max(1, Math.floor(period));
+          const k = 2 / (n + 1);
+          const out = new Array(arr.length).fill(null);
+          let prev = null;
+          let sum = 0;
+          for (let i = 0; i < arr.length; i++) {
+            const v = Number(arr[i]);
+            if (!Number.isFinite(v)) continue;
+            if (prev === null) {
+              sum += v;
+              if (i === n - 1) {
+                prev = sum / n;
+                out[i] = prev;
+              }
+            } else {
+              prev = v * k + prev * (1 - k);
+              out[i] = prev;
+            }
+          }
+          return out;
+        },
+        stdev(arr, period) {
+          const n = Math.max(2, Math.floor(period));
+          const out = new Array(arr.length).fill(null);
+          for (let i = n - 1; i < arr.length; i++) {
+            const sl = arr.slice(i - n + 1, i + 1).map(Number).filter(Number.isFinite);
+            if (sl.length < n) continue;
+            const mean = sl.reduce((a, b) => a + b, 0) / n;
+            const variance = sl.reduce((a, b) => a + (b - mean) ** 2, 0) / n;
+            out[i] = Math.sqrt(variance);
+          }
+          return out;
+        },
+        highest(arr, period) {
+          const n = Math.max(1, Math.floor(period));
+          return arr.map((_, i) => (i < n - 1 ? null : Math.max(...arr.slice(i - n + 1, i + 1))));
+        },
+        lowest(arr, period) {
+          const n = Math.max(1, Math.floor(period));
+          return arr.map((_, i) => (i < n - 1 ? null : Math.min(...arr.slice(i - n + 1, i + 1))));
+        },
+        rsi(arr, period = 14) {
+          const n = Math.max(2, Math.floor(period));
+          const out = new Array(arr.length).fill(null);
+          let avgGain = 0;
+          let avgLoss = 0;
+          for (let i = 1; i < arr.length; i++) {
+            const chg = Number(arr[i]) - Number(arr[i - 1]);
+            const gain = chg > 0 ? chg : 0;
+            const loss = chg < 0 ? -chg : 0;
+            if (i <= n) {
+              avgGain += gain;
+              avgLoss += loss;
+              if (i === n) {
+                avgGain /= n;
+                avgLoss /= n;
+                const rs = avgLoss === 0 ? 100 : avgGain / avgLoss;
+                out[i] = avgLoss === 0 ? 100 : 100 - 100 / (1 + rs);
+              }
+            } else {
+              avgGain = (avgGain * (n - 1) + gain) / n;
+              avgLoss = (avgLoss * (n - 1) + loss) / n;
+              const rs = avgLoss === 0 ? 100 : avgGain / avgLoss;
+              out[i] = avgLoss === 0 ? 100 : 100 - 100 / (1 + rs);
+            }
+          }
+          return out;
+        },
+        atr(candles, period = 14) {
+          const n = Math.max(1, Math.floor(period));
+          const tr = candles.map((c, i) => {
+            const h = c.high, l = c.low;
+            const pc = i > 0 ? candles[i - 1].close : c.open;
+            return Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
+          });
+          const out = new Array(candles.length).fill(null);
+          let prev = 0;
+          for (let i = 0; i < tr.length; i++) {
+            if (i < n - 1) {
+              prev += tr[i];
+            } else if (i === n - 1) {
+              prev = (prev + tr[i]) / n;
+              out[i] = prev;
+            } else {
+              prev = (prev * (n - 1) + tr[i]) / n;
+              out[i] = prev;
+            }
+          }
+          return out;
+        },
+        crossover(a, b) {
+          return a.map((_, i) => i > 0 && a[i - 1] !== null && b[i - 1] !== null && a[i] !== null && b[i] !== null && a[i - 1] <= b[i - 1] && a[i] > b[i]);
+        },
+        crossunder(a, b) {
+          return a.map((_, i) => i > 0 && a[i - 1] !== null && b[i - 1] !== null && a[i] !== null && b[i] !== null && a[i - 1] >= b[i - 1] && a[i] < b[i]);
+        },
+      };
+
+      function clearCustomIndicatorLayers() {
+        customMainSeries.forEach((s) => { try { chart?.removeSeries(s); } catch (_) {} });
+        customRsiSeries.forEach((s) => { try { rsiChart?.removeSeries(s); } catch (_) {} });
+        customMainSeries = [];
+        customRsiSeries = [];
+        customMarkers = [];
+        syncCombinedMarkers();
+      }
+
+      function runCustomIndicator(isAutoRefresh = false) {
+        const codeEl = document.getElementById('customIndicatorCode');
+        const consoleEl = document.getElementById('customIndConsole');
+        const statusEl = document.getElementById('customIndStatus');
+        if (!codeEl || !consoleEl || !statusEl) return;
+
+        const code = codeEl.value || '';
+        localStorage.setItem('xau_custom_indicator_code', code);
+
+        if (!latestVnCandles.length) {
+          statusEl.textContent = 'Đang chờ tải dữ liệu nến XAUUSD...';
+          return;
+        }
+
+        clearCustomIndicatorLayers();
+        const logs = [];
+        const opens = latestVnCandles.map((c) => c.open);
+        const highs = latestVnCandles.map((c) => c.high);
+        const lows = latestVnCandles.map((c) => c.low);
+        const closes = latestVnCandles.map((c) => c.close);
+        const volumes = latestVnCandles.map((c) => Number(c.volume || 0));
+        const times = latestVnCandles.map((c) => c.time);
+
+        const plot = (name, values, color = '#f4d35e', opts = {}) => {
+          if (!Array.isArray(values)) return;
+          const pane = opts.pane === 'rsi' ? 'rsi' : 'main';
+          const targetChart = pane === 'rsi' ? rsiChart : chart;
+          if (!targetChart) return;
+          const series = targetChart.addLineSeries({
+            color: String(color || '#f4d35e'),
+            lineWidth: Number(opts.lineWidth || 2),
+            lineStyle: opts.dashed ? LightweightCharts.LineStyle.Dashed : LightweightCharts.LineStyle.Solid,
+            lastValueVisible: true,
+            priceLineVisible: false,
+            title: String(name || ''),
+          });
+          const pts = [];
+          for (let i = 0; i < Math.min(times.length, values.length); i++) {
+            const v = values[i];
+            if (v !== null && v !== undefined && Number.isFinite(Number(v))) {
+              pts.push({ time: times[i], value: Number(v) });
+            }
+          }
+          series.setData(pts);
+          if (pane === 'rsi') {
+            customRsiSeries.push(series);
+            const rsiEl = document.getElementById('rsiChartContainer');
+            if (rsiEl && rsiEl.style.display === 'none') {
+              document.getElementById('indRsiChk').checked = true;
+              rsiEl.style.display = 'block';
+              rsiChart.applyOptions({ width: rsiEl.clientWidth, height: rsiEl.clientHeight });
+            }
+          } else {
+            customMainSeries.push(series);
+          }
+        };
+
+        const markSignal = (idx, side, label = '') => {
+          if (idx < 0 || idx >= times.length) return;
+          const isBuy = String(side).toUpperCase() === 'BUY';
+          customMarkers.push({
+            time: times[idx],
+            position: isBuy ? 'belowBar' : 'aboveBar',
+            color: isBuy ? '#22d3ee' : '#fb7185',
+            shape: isBuy ? 'arrowUp' : 'arrowDown',
+            text: label || (isBuy ? 'C-BUY' : 'C-SELL'),
+          });
+        };
+
+        const alertSignal = (idx, side, msg) => {
+          if (idx < times.length - 2 || idx < 0) return;
+          const key = `${times[idx]}:${side}:${msg}`;
+          if (key === lastCustomAlertKey) return;
+          lastCustomAlertKey = key;
+          const isBuy = String(side).toUpperCase() === 'BUY';
+          emitWebAlert({
+            title: `🧩 Custom Indicator: ${side}`,
+            body: String(msg || `Tín hiệu ${side} tại giá $${closes[idx]?.toFixed(2)}`),
+            kind: isBuy ? 'BUY' : 'SELL',
+            tone: isBuy ? 'positive' : 'negative',
+            badge: 'CUSTOM',
+          });
+          renderNotificationCenter(latestChartData?.forward_summary);
+        };
+
+        const print = (...args) => {
+          logs.push(args.map((a) => (typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' '));
+        };
+
+        try {
+          const fn = new Function(
+            'opens', 'highs', 'lows', 'closes', 'volumes', 'times',
+            'sma', 'ema', 'rsi', 'atr', 'stdev', 'highest', 'lowest',
+            'crossover', 'crossunder', 'plot', 'markSignal', 'alertSignal', 'print',
+            code
+          );
+          fn(
+            opens, highs, lows, closes, volumes, times,
+            IND_HELPERS.sma,
+            IND_HELPERS.ema,
+            IND_HELPERS.rsi,
+            (n) => IND_HELPERS.atr(latestVnCandles, n),
+            IND_HELPERS.stdev,
+            IND_HELPERS.highest,
+            IND_HELPERS.lowest,
+            IND_HELPERS.crossover,
+            IND_HELPERS.crossunder,
+            plot,
+            markSignal,
+            alertSignal,
+            print
+          );
+          customIndicatorActive = true;
+          syncCombinedMarkers();
+          statusEl.className = 'positive';
+          statusEl.textContent = `✅ Đang chạy ${customMainSeries.length + customRsiSeries.length} đường chỉ báo & ${customMarkers.length} nhãn trên ${latestVnCandles.length} nến.`;
+          consoleEl.textContent = logs.length ? logs.join('\n') : `[OK] Đã vẽ xong lúc ${new Date().toLocaleTimeString()} (không có print log).`;
+        } catch (err) {
+          customIndicatorActive = false;
+          statusEl.className = 'negative';
+          statusEl.textContent = `❌ Lỗi cú pháp/logic chỉ báo: ${err.message}`;
+          consoleEl.textContent = `[ERROR] ${err.stack || err.message}`;
+        }
+      }
+
+      function buildPineScriptV5(data) {
+        const r1 = data?.sr_map?.resistance?.[0];
+        const s1 = data?.sr_map?.support?.[0];
+        const rLine = r1 ? Number(r1.mid).toFixed(2) : 'close';
+        const sLine = s1 ? Number(s1.mid).toFixed(2) : 'close';
+        return [
+          '//@version=5',
+          'indicator("XAUUSD Quant Terminal — EMA/BB + S/R Zones", overlay=true)',
+          'ema9  = ta.ema(close, 9)',
+          'ema21 = ta.ema(close, 21)',
+          'ema50 = ta.ema(close, 50)',
+          '[bbMid, bbUp, bbDn] = ta.bb(close, 20, 2.0)',
+          'plot(ema9,  "EMA 9",  color=color.aqua,   linewidth=2)',
+          'plot(ema21, "EMA 21", color=color.orange, linewidth=2)',
+          'plot(ema50, "EMA 50", color=color.yellow, linewidth=1)',
+          'plot(bbUp,  "BB Upper", color=color.new(color.gray, 45))',
+          'plot(bbDn,  "BB Lower", color=color.new(color.gray, 45))',
+          `hline(${rLine}, "Bot Resistance R1", color=color.red, linestyle=hline.style_dashed)`,
+          `hline(${sLine}, "Bot Support S1", color=color.green, linestyle=hline.style_dashed)`,
+          'bullCross = ta.crossover(ema9, ema21)',
+          'bearCross = ta.crossunder(ema9, ema21)',
+          'plotshape(bullCross, title="BUY Cross", style=shape.triangleup, location=location.belowbar, color=color.lime, text="BUY")',
+          'plotshape(bearCross, title="SELL Cross", style=shape.triangledown, location=location.abovebar, color=color.red, text="SELL")',
+          'alertcondition(bullCross, title="XAUUSD EMA9>21 BUY", message="XAUUSD BUY Cross {{ticker}} @ {{close}}")',
+          'alertcondition(bearCross, title="XAUUSD EMA9<21 SELL", message="XAUUSD SELL Cross {{ticker}} @ {{close}}")',
+        ].join('\n');
       }
 
       function focusTradeOnChart(trade) {
@@ -762,6 +1503,7 @@
           renderForwardSummary(data.forward_summary);
 
           const vnCandles = (data.candles || []).map((c) => ({ ...c, time: c.time + VN_OFFSET_SEC }));
+          latestVnCandles = vnCandles;
           candleSeries.setData(vnCandles);
           if (volumeSeries) {
             const volData = vnCandles.map((c) => ({
@@ -771,6 +1513,7 @@
             }));
             volumeSeries.setData(volData);
           }
+          renderBuiltInIndicators(data);
           drawSRZones(data.sr_map);
 
           const bt = data.backtest_summary?.variants || {};
@@ -800,7 +1543,7 @@
               `OOS 2025: E[R]=${om.expectancy_r >= 0 ? '+' : ''}${om.expectancy_r}R, PF=${om.profit_factor}`;
           }
 
-          const markers = (data.trades || []).slice(-6).map((t) => {
+          latestStrategyMarkers = (data.trades || []).slice(-6).map((t) => {
             const stepSec = data.timeframe === 'H4' ? 14400 : data.timeframe === 'H1' ? 3600 : 900;
             const alignedTs = Math.floor(t.timestamp / stepSec) * stepSec;
             return {
@@ -811,7 +1554,12 @@
               text: t.side,
             };
           });
-          candleSeries.setMarkers(markers);
+          if (customIndicatorActive) {
+            runCustomIndicator(true);
+          } else {
+            syncCombinedMarkers();
+          }
+          checkRealtimeAlerts(data);
 
           if (!preserveZoom || viewKey !== lastViewKey) {
             const totalBars = data.candles.length;
@@ -988,6 +1736,20 @@
           const tradingEl = document.getElementById('tradingValue');
           tradingEl.textContent = data.trading_enabled ? 'LIVE ENABLED' : 'XAUUSD PAPER';
           tradingEl.className = 'value ' + (data.trading_enabled ? 'neutral' : 'positive');
+          const tgBadge = document.getElementById('telegramCfgBadge');
+          if (tgBadge) {
+            if (data.telegram_configured) {
+              tgBadge.textContent = '✈️ TG: SẴN SÀNG';
+              tgBadge.style.background = 'rgba(61, 220, 151, 0.14)';
+              tgBadge.style.color = 'var(--green)';
+              tgBadge.style.borderColor = 'rgba(61, 220, 151, 0.35)';
+            } else {
+              tgBadge.textContent = '✈️ TG: CHƯA CẤU HÌNH';
+              tgBadge.style.background = 'rgba(244, 211, 94, 0.14)';
+              tgBadge.style.color = 'var(--yellow)';
+              tgBadge.style.borderColor = 'rgba(244, 211, 94, 0.35)';
+            }
+          }
           const mt5Sub = document.getElementById('mt5StatusSub');
           if (mt5Sub && mt5Sub.textContent === '--') {
             mt5Sub.textContent = `${data.mt5_server} (#${data.mt5_login})`;
@@ -1076,6 +1838,97 @@
         } catch (e) {
           statusEl.textContent = 'Lỗi kết nối Telegram: ' + e.message;
         }
+      });
+
+      document.getElementById('testTelegramBtn').addEventListener('click', async () => {
+        const statusEl = document.getElementById('telegramStatus');
+        statusEl.textContent = 'Đang gửi tin nhắn Ping Test tới Telegram...';
+        try {
+          const source = document.getElementById('sourceSelect').value || 'TV_FX_IDC';
+          const res = await postJsonWithOptionalToken('/api/gold/telegram/test', { source });
+          const out = await res.json();
+          statusEl.textContent = out.sent
+            ? '✅ Đã gửi Telegram Test thành công! Kiểm tra điện thoại.'
+            : `⚠️ ${out.reason}`;
+          emitWebAlert({
+            title: out.sent ? '✈️ Telegram Test Thành Công' : '✈️ Telegram Chưa Gửi Được',
+            body: out.sent ? 'Đã gửi tin nhắn Ping kèm giá Spot/ML/Gate tới bot Telegram.' : (out.reason || 'Lỗi gửi Telegram'),
+            kind: out.sent ? 'INFO' : 'WARN',
+            tone: out.sent ? 'positive' : 'neutral',
+            badge: 'TG TEST',
+          });
+          renderNotificationCenter(latestChartData?.forward_summary);
+        } catch (e) {
+          statusEl.textContent = 'Lỗi gọi /api/gold/telegram/test: ' + e.message;
+        }
+      });
+
+      document.getElementById('notifyBellBtn').addEventListener('click', async () => {
+        webNotifyEnabled = !webNotifyEnabled;
+        localStorage.setItem('xau_web_notify_enabled', webNotifyEnabled ? '1' : '0');
+        if (webNotifyEnabled && typeof Notification !== 'undefined' && Notification.permission === 'default') {
+          try { await Notification.requestPermission(); } catch (_) {}
+        }
+        refreshNotifyControls();
+        if (webNotifyEnabled) {
+          emitWebAlert({
+            title: '🔔 Đã bật Thông báo Web Realtime',
+            body: 'Hệ thống sẽ phát chuông + popup khi có tín hiệu ML mới hoặc lệnh Forward mở/đóng.',
+            kind: 'INFO',
+            tone: 'positive',
+            badge: 'WEB ON',
+          });
+          renderNotificationCenter(latestChartData?.forward_summary);
+        }
+      });
+
+      document.getElementById('testWebNotifyBtn').addEventListener('click', async () => {
+        const prev = webNotifyEnabled;
+        webNotifyEnabled = true;
+        if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+          try { await Notification.requestPermission(); } catch (_) {}
+        }
+        emitWebAlert({
+          title: '🔊 Test Chuông & Popup XAUUSD Terminal',
+          body: `Spot hiện tại: $${Number(latestChartData?.sr_map?.price || 0).toFixed(2)} | ML: ${latestChartData?.ml_forecast?.ml_signal_action || 'WAIT'}`,
+          kind: 'BUY',
+          tone: 'blue',
+          badge: 'WEB TEST',
+        });
+        webNotifyEnabled = prev || localStorage.getItem('xau_web_notify_enabled') === '1';
+        refreshNotifyControls();
+        renderNotificationCenter(latestChartData?.forward_summary);
+      });
+
+      for (const id of ['indEmaChk', 'indBbChk', 'indRsiChk']) {
+        document.getElementById(id).addEventListener('change', () => {
+          if (latestChartData) renderBuiltInIndicators(latestChartData);
+        });
+      }
+
+      document.getElementById('indPresetSelect').addEventListener('change', (e) => {
+        const key = e.currentTarget.value;
+        const tpl = IND_PRESETS[key];
+        if (tpl) {
+          document.getElementById('customIndicatorCode').value = tpl;
+          runCustomIndicator(false);
+        }
+      });
+      document.getElementById('runCustomIndBtn').addEventListener('click', () => runCustomIndicator(false));
+      document.getElementById('clearCustomIndBtn').addEventListener('click', () => {
+        customIndicatorActive = false;
+        clearCustomIndicatorLayers();
+        document.getElementById('customIndStatus').className = 'muted';
+        document.getElementById('customIndStatus').textContent = 'Đã xóa chỉ báo tùy chỉnh khỏi biểu đồ.';
+      });
+      document.getElementById('exportPineBtn').addEventListener('click', () => {
+        const pine = buildPineScriptV5(latestChartData);
+        const box = document.getElementById('pinePreviewBox');
+        box.textContent = pine;
+        box.style.display = 'block';
+        if (navigator.clipboard?.writeText) navigator.clipboard.writeText(pine).catch(() => {});
+        document.getElementById('customIndStatus').className = 'positive';
+        document.getElementById('customIndStatus').textContent = '✅ Đã sinh & copy Pine Script v5 vào Clipboard!';
       });
 
       async function triggerMt5DemoOrder(side) {
@@ -1216,6 +2069,16 @@
         }
       });
 
+      const savedEma = localStorage.getItem('xau_ind_ema');
+      const savedBb = localStorage.getItem('xau_ind_bb');
+      const savedRsi = localStorage.getItem('xau_ind_rsi');
+      if (savedEma !== null) document.getElementById('indEmaChk').checked = savedEma === '1';
+      if (savedBb !== null) document.getElementById('indBbChk').checked = savedBb === '1';
+      if (savedRsi !== null) document.getElementById('indRsiChk').checked = savedRsi === '1';
+      const savedCustomCode = localStorage.getItem('xau_custom_indicator_code');
+      document.getElementById('customIndicatorCode').value = savedCustomCode || IND_PRESETS.ema_cross;
+      refreshNotifyControls();
+
       initChart();
       loadGoldChart(false);
       loadStatus();
@@ -1226,26 +2089,31 @@
           document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
           btn.classList.add('active');
           const mode = btn.getAttribute('data-view');
+          const botStackEl = document.getElementById('botChartStack');
           const botEl = document.getElementById('chartContainer');
+          const rsiEl = document.getElementById('rsiChartContainer');
           const tvEl = document.getElementById('tvWidgetContainer');
           const wrapEl = document.getElementById('chartsWrapper');
 
           if (mode === 'bot') {
             wrapEl.classList.remove('split-view');
-            botEl.style.display = 'block';
+            botStackEl.style.display = 'flex';
             tvEl.style.display = 'none';
           } else if (mode === 'tv') {
             wrapEl.classList.remove('split-view');
-            botEl.style.display = 'none';
+            botStackEl.style.display = 'none';
             tvEl.style.display = 'block';
           } else {
             wrapEl.classList.add('split-view');
-            botEl.style.display = 'block';
+            botStackEl.style.display = 'flex';
             tvEl.style.display = 'block';
           }
           setTimeout(() => {
             if (chart && botEl.clientWidth > 0) {
               chart.applyOptions({ width: botEl.clientWidth, height: botEl.clientHeight });
+            }
+            if (rsiChart && rsiEl && rsiEl.clientWidth > 0) {
+              rsiChart.applyOptions({ width: rsiEl.clientWidth, height: rsiEl.clientHeight });
             }
           }, 60);
         });

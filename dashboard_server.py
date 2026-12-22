@@ -25,8 +25,10 @@ from collector.mt5_bridge import fetch_mt5_tick, send_mt5_demo_order, sync_mt5_d
 from common.quant_formulas import (
     compute_adx,
     compute_atr,
+    compute_ema,
     compute_gold_pnl_usd,
     compute_r_multiple,
+    compute_rsi,
     session_spread_usd_utc,
 )
 from feature_engine.hourly_volatility import compute_hourly_volatility_stats
@@ -43,7 +45,7 @@ from feature_engine.trend_pullback_strategy import (
 from risk_engine.execution_gate import GoldExecutionGate, GoldTradeJournal
 from risk_engine.risk_limits import RiskLimits
 from scripts.alert_forward_worker import ForwardPaperTracker, run_forward_tick
-from scripts.telegram_notifier import build_gold_briefing, send_telegram_message
+from scripts.telegram_notifier import build_gold_briefing, is_telegram_configured, send_telegram_message
 
 ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 DASHBOARD_DIR = os.path.join(ROOT_DIR, "dashboard")
@@ -78,6 +80,7 @@ def fetch_status():
         "max_effective_leverage": config.GOLD_MAX_EFFECTIVE_LEVERAGE,
         "max_daily_consecutive_losses": config.GOLD_MAX_DAILY_CONSECUTIVE_LOSSES,
         "max_spread_usd": config.GOLD_MAX_SPREAD_USD,
+        "telegram_configured": bool(is_telegram_configured()),
         "journal_today": today_journal,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
@@ -414,6 +417,49 @@ def _build_strategy_order_plans(
     return plans
 
 
+def _series_to_points(series: pd.Series, target_index: pd.DatetimeIndex, digits: int = 2) -> list[dict]:
+    """Chuyển chuỗi pandas đã căn chỉnh về danh sách {time, value} hữu hạn cho LightweightCharts."""
+    aligned = series.reindex(target_index)
+    points: list[dict] = []
+    for ts, val in aligned.items():
+        if pd.notna(val) and np.isfinite(float(val)):
+            points.append({"time": int(ts.timestamp()), "value": round(float(val), digits)})
+    return points
+
+
+def compute_chart_indicators(display_df: pd.DataFrame, chart_bars: pd.DataFrame) -> dict[str, list[dict]]:
+    """Tính các chỉ báo kỹ thuật causal (không lookahead) đồng bộ timestamp nến."""
+    if display_df is None or len(display_df) == 0 or chart_bars is None or len(chart_bars) == 0:
+        return {
+            "ema20": [],
+            "ema50": [],
+            "ema200": [],
+            "bb_upper": [],
+            "bb_mid": [],
+            "bb_lower": [],
+            "rsi14": [],
+            "atr14": [],
+            "adx14": [],
+        }
+
+    close = display_df["close"].astype(float)
+    bb_mid = close.rolling(20, min_periods=20).mean()
+    bb_std = close.rolling(20, min_periods=20).std(ddof=0)
+
+    idx = chart_bars.index
+    return {
+        "ema20": _series_to_points(compute_ema(close, 20, min_periods=20), idx, digits=2),
+        "ema50": _series_to_points(compute_ema(close, 50, min_periods=50), idx, digits=2),
+        "ema200": _series_to_points(compute_ema(close, 200, min_periods=200), idx, digits=2),
+        "bb_upper": _series_to_points(bb_mid + 2.0 * bb_std, idx, digits=2),
+        "bb_mid": _series_to_points(bb_mid, idx, digits=2),
+        "bb_lower": _series_to_points(bb_mid - 2.0 * bb_std, idx, digits=2),
+        "rsi14": _series_to_points(compute_rsi(close, period=14), idx, digits=2),
+        "atr14": _series_to_points(compute_atr(display_df, period=14), idx, digits=2),
+        "adx14": _series_to_points(compute_adx(display_df, period=14), idx, digits=2),
+    }
+
+
 def build_gold_chart_payload(
     timeframe: str = "M15",
     bars_count: int = 360,
@@ -637,6 +683,7 @@ def build_gold_chart_payload(
         }
         for ts, row in chart_bars.iterrows()
     ]
+    indicators = compute_chart_indicators(display_df, chart_bars)
 
     closed_trades = [t for t in trades if t["outcome"] in ("WIN", "LOSS", "TIMEOUT")]
     wins = sum(1 for t in closed_trades if t["net_pnl_usd"] > 0)
@@ -694,6 +741,7 @@ def build_gold_chart_payload(
         "forward_summary": forward_summary,
         "journal_today": journal_today,
         "backtest_summary": _load_backtest_summary(),
+        "indicators": indicators,
     }
 
 
@@ -1003,11 +1051,55 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     balance=float(data.get("balance", 5000.0)),
                     risk_pct=float(data.get("risk_pct", config.GOLD_RISK_PER_TRADE_PCT)),
                     notify_telegram=bool(data.get("notify_telegram", True)),
+                    notify_blocked=bool(data.get("notify_blocked", True)),
+                    notify_heartbeat=bool(data.get("notify_heartbeat", False)),
+                    heartbeat_minutes=int(data.get("heartbeat_minutes", 60)),
                 )
                 self._send_json(200, out)
                 return
             except Exception as exc:
                 self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
+        if parsed.path == "/api/gold/telegram/test":
+            try:
+                data = json.loads(raw_body or "{}")
+                custom_text = str(data.get("text", "")).strip()
+                if custom_text:
+                    text = custom_text
+                else:
+                    status = fetch_status()
+                    try:
+                        src = str(data.get("source", "TV_FX_IDC"))
+                        payload = build_gold_chart_payload(source=src, sr_mode="intraday", strategy="ML_SIGNAL", bars_count=120)
+                        spot = float((payload.get("sr_map") or {}).get("price", 0.0))
+                        ml = payload.get("ml_forecast") or {}
+                        ng = payload.get("news_gate") or {}
+                        gate_txt = "AN TOÀN" if ng.get("allowed", True) else f"TẠM KHÓA ({ng.get('reason', '')})"
+                        text = (
+                            "🔔 TEST CẢNH BÁO XAUUSD QUANT TERMINAL\n"
+                            f"• Giá Spot: ${spot:.2f} ({payload.get('source_label', src)})\n"
+                            f"• ML_SIGNAL: {ml.get('ml_signal_action', 'WAIT')} | Vol kỳ vọng ~${ml.get('expected_range_usd', '--')}\n"
+                            f"• Cổng Tin & Biến Động: {gate_txt}\n"
+                            f"• Chế độ Server: {status.get('mode', 'OBSERVE_PAPER')}"
+                        )
+                    except Exception:
+                        text = (
+                            "🔔 TEST CẢNH BÁO XAUUSD QUANT TERMINAL\n"
+                            f"• Kết nối Server thành công | Chế độ: {status.get('mode', 'OBSERVE_PAPER')}"
+                        )
+                result = send_telegram_message(text)
+                self._send_json(
+                    200,
+                    {
+                        **result,
+                        "telegram_configured": bool(is_telegram_configured()),
+                        "preview": text,
+                    },
+                )
+                return
+            except Exception as exc:
+                self._send_json(500, {"sent": False, "reason": str(exc)})
                 return
 
         if parsed.path == "/api/gold/telegram":

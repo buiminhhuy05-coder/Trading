@@ -77,6 +77,36 @@ _STRATEGY_RULE_PARAMS = {
 }
 
 
+def _format_blocked_alert_text(blocked_rec: dict[str, Any], source_label: str) -> str:
+    reasons = ", ".join(str(x) for x in (blocked_rec.get("reasons") or [])) or "Risk/News Gate"
+    return (
+        f"⚠️ TÍN HIỆU {blocked_rec['side']} ({blocked_rec['strategy']}) BỊ CHẶN\n"
+        f"• Giá quét: ${float(blocked_rec['entry_price']):.2f} | Nến: {blocked_rec['signal_time']}\n"
+        f"• Lý do: {reasons}\n"
+        f"• Nguồn: {source_label}"
+    )
+
+
+def _format_heartbeat_text(hb_rec: dict[str, Any], summary: dict[str, Any], source_label: str) -> str:
+    cm = summary.get("closed_metrics") or {}
+    op = summary.get("open_position")
+    pos_txt = (
+        f"Đang giữ {op['side']} @ ${float(op['entry_price']):.2f} (SL ${float(op['current_sl']):.2f})"
+        if op
+        else "Chưa có lệnh mở"
+    )
+    ml_act = hb_rec.get("ml_action") or "WAIT"
+    exp_rng = hb_rec.get("ml_expected_range_usd")
+    exp_txt = f"~${float(exp_rng):.2f}" if exp_rng is not None else "--"
+    return (
+        f"💓 HEARTBEAT XAUUSD ({hb_rec['strategy']})\n"
+        f"• Spot: ${float(hb_rec['spot_price']):.2f} | ML: {ml_act} | Vol 15p: {exp_txt}\n"
+        f"• Vị thế Forward: {pos_txt}\n"
+        f"• Quỹ Ảo: {cm.get('total_trades', 0)} lệnh | Net ${float(cm.get('net_pnl_usd', 0.0)):+.2f}\n"
+        f"• Nến đóng: {hb_rec['latest_closed_bar']} | {source_label}"
+    )
+
+
 class ForwardPaperTracker:
     """Sổ theo dõi Forward Paper Trading bền vững dạng JSONL (`paper_sim.jsonl`)."""
 
@@ -183,6 +213,12 @@ class ForwardPaperTracker:
             [float(t.get("r_multiple", 0.0)) for t in closed],
             initial_balance=float(initial_balance),
         )
+        raw_recent = self.read_all(limit=60)
+        recent_events = [
+            ev
+            for ev in raw_recent
+            if ev.get("event_type") in ("PAPER_OPENED", "PAPER_CLOSED", "SIGNAL_BLOCKED", "HEARTBEAT")
+        ][-15:]
         return {
             "journal_path": self.path,
             "total_records": state["total_records"],
@@ -191,6 +227,7 @@ class ForwardPaperTracker:
             "closed_metrics": metrics,
             "today": self.daily_stats(),
             "recent_closed": closed[-10:],
+            "recent_events": recent_events,
         }
 
 
@@ -244,6 +281,9 @@ def run_forward_tick(
     calendar_healthy: bool | None = None,
     use_front_run_tp: bool = True,
     sync_mt5_trailing: bool = False,
+    notify_blocked: bool = True,
+    notify_heartbeat: bool = False,
+    heartbeat_minutes: int = 60,
 ) -> dict[str, Any]:
     """Thực thi 1 nhịp quét Forward-Test: cập nhật lệnh đang mở -> tìm tín hiệu mới -> ghi sổ & báo Telegram."""
     paper = tracker or ForwardPaperTracker()
@@ -471,6 +511,9 @@ def run_forward_tick(
                         "reasons": block_reasons,
                     }
                 )
+                if notify_telegram and notify_blocked:
+                    tg_blk = send_telegram_message(_format_blocked_alert_text(blocked_now, source_label))
+                    telegram_results.append({"type": "BLOCKED", **tg_blk})
             else:
                 tp_val = float(plan["take_profit"])
                 tp_dist_val = float(plan.get("tp_distance") or abs(tp_val - plan["entry_price"]))
@@ -568,6 +611,47 @@ def run_forward_tick(
     except Exception as exc:
         ml_snap["error"] = str(exc)
 
+    heartbeat_now: dict[str, Any] | None = None
+    if notify_heartbeat and opened_now is None and closed_now is None and blocked_now is None:
+        now_utc = datetime.now(timezone.utc)
+        min_gap_sec = max(0, int(heartbeat_minutes)) * 60
+        last_hb = next(
+            (r for r in reversed(paper.read_all(limit=120)) if r.get("event_type") == "HEARTBEAT"),
+            None,
+        )
+        due = True
+        if last_hb and min_gap_sec > 0:
+            try:
+                last_dt = datetime.fromisoformat(str(last_hb["timestamp_utc"]).replace("Z", "+00:00"))
+                if last_dt.tzinfo is None:
+                    last_dt = last_dt.replace(tzinfo=timezone.utc)
+                due = (now_utc - last_dt).total_seconds() >= min_gap_sec
+            except Exception:
+                due = True
+        if due:
+            heartbeat_now = paper.append(
+                {
+                    "event_type": "HEARTBEAT",
+                    "strategy": strat_key,
+                    "spot_price": round(spot_price, 2),
+                    "ml_action": ml_snap.get("ml_signal_action", "WAIT"),
+                    "ml_pred_r_buy": ml_snap.get("ml_pred_r_buy"),
+                    "ml_pred_r_sell": ml_snap.get("ml_pred_r_sell"),
+                    "ml_expected_range_usd": ml_snap.get("expected_range_usd"),
+                    "open_side": open_pos.get("side") if open_pos else None,
+                    "latest_closed_bar": latest_closed_ts.isoformat(),
+                }
+            )
+            if notify_telegram:
+                tg_hb = send_telegram_message(
+                    _format_heartbeat_text(
+                        heartbeat_now,
+                        paper.summary(initial_balance=balance),
+                        source_label,
+                    )
+                )
+                telegram_results.append({"type": "HEARTBEAT", **tg_hb})
+
     return {
         "ok": True,
         "source": source,
@@ -579,6 +663,7 @@ def run_forward_tick(
         "opened_now": opened_now,
         "closed_now": closed_now,
         "blocked_now": blocked_now,
+        "heartbeat_now": heartbeat_now,
         "telegram": telegram_results,
         "mt5_trailing_sync": mt5_trail_sync,
         "forward_summary": paper.summary(initial_balance=balance),
