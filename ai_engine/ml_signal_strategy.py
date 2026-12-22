@@ -46,6 +46,7 @@ from feature_engine.support_resistance import normalize_ohlc, resample_ohlc
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_ML_SIGNAL_PATH = os.path.join(ROOT_DIR, "models", "gold_ml_signal.joblib")
 DEFAULT_LIVE_ML_SIGNAL_PATH = os.path.join(ROOT_DIR, "models", "gold_ml_signal_live.joblib")
+DEFAULT_ADAPTED_ML_SIGNAL_PATH = os.path.join(ROOT_DIR, "data", "journal", "gold_ml_signal_adapted.joblib")
 DEFAULT_ML_LEARNING_LOG_PATH = os.path.join(ROOT_DIR, "data", "journal", "ml_learning_history.jsonl")
 DEFAULT_FORWARD_LEDGER_PATH = os.path.join(ROOT_DIR, "data", "journal", "paper_sim.jsonl")
 
@@ -393,6 +394,33 @@ def load_or_train_live_ml_signal_bundle(
     )
 
 
+def load_active_live_ml_signal_bundle(
+    adapted_path: str = DEFAULT_ADAPTED_ML_SIGNAL_PATH,
+    base_model_path: str = DEFAULT_LIVE_ML_SIGNAL_PATH,
+    csv_path: str = DEFAULT_GOLD_CSV,
+) -> dict[str, Any]:
+    """Ưu tiên tải model đã Tự Học Live (nếu có) và fallback về bản purged gốc 2025-12-27."""
+    if adapted_path and os.path.exists(adapted_path):
+        abs_adapted = os.path.abspath(adapted_path)
+        mtime = os.path.getmtime(adapted_path)
+        cached_entry = _BUNDLE_CACHES.get(abs_adapted)
+        if cached_entry and cached_entry.get("mtime") == mtime:
+            return cached_entry["bundle"]
+        try:
+            bundle = joblib.load(adapted_path)
+            if (
+                isinstance(bundle, dict)
+                and bundle.get("feature_columns") == ML_SIGNAL_FEATURES
+                and "buy_reg" in bundle
+                and "sell_reg" in bundle
+            ):
+                _BUNDLE_CACHES[abs_adapted] = {"mtime": mtime, "bundle": bundle}
+                return bundle
+        except Exception:
+            pass
+    return load_or_train_live_ml_signal_bundle(model_path=base_model_path, csv_path=csv_path)
+
+
 def predict_ml_signal_scores(
     frame: pd.DataFrame,
     signal_bundle: dict[str, Any] | None = None,
@@ -693,12 +721,12 @@ def compute_ml_forward_stats(ledger_path: str = DEFAULT_FORWARD_LEDGER_PATH) -> 
 def retrain_live_ml_signal_bundle(
     live_frame: pd.DataFrame | None = None,
     csv_path: str = DEFAULT_GOLD_CSV,
-    save_path: str = DEFAULT_LIVE_ML_SIGNAL_PATH,
+    save_path: str = DEFAULT_ADAPTED_ML_SIGNAL_PATH,
     log_path: str = DEFAULT_ML_LEARNING_LOG_PATH,
     source_label: str = "TV_FX_IDC",
     alpha: float = 2000.0,
 ) -> dict[str, Any]:
-    """Tự học bổ sung trên CSV gốc + nến Live mới với kiểm định Walk-Forward (purge 3 ngày) chống học vẹt."""
+    """Tự học bổ sung trên CSV gốc + nến Live mới với kiểm định Walk-Forward (purge > 96 nến) chống học vẹt."""
     frames: list[pd.DataFrame] = []
     base_bars = 0
     live_bars = 0
@@ -730,9 +758,11 @@ def retrain_live_ml_signal_bundle(
     if len(usable_idx) < 600:
         raise ValueError(f"Chưa đủ mẫu hợp lệ để tự học an toàn (có {len(usable_idx)}, cần >= 600)")
 
-    # Tách tập kiểm định Walk-Forward mới nhất (10% cuối, giữ khoảng đệm purge >= 288 nến ~3 ngày)
-    val_count = min(max(int(len(usable_idx) * 0.10), 120), 1200)
-    purge_gap_bars = 288
+    # Tách tập kiểm định Walk-Forward mới nhất, ưu tiên phần Live nếu đủ dày + giữ purge > max_hold=96
+    purge_gap_bars = 100
+    val_count = min(max(int(len(usable_idx) * 0.08), 120), 600)
+    if live_bars >= 400:
+        val_count = min(max(live_bars // 4, 120), 360)
     oos_start_pos = usable_idx[-val_count]
     oos_start_ts = feat_df.index[oos_start_pos]
     train_end_cutoff_pos = max(0, oos_start_pos - purge_gap_bars)
@@ -796,7 +826,7 @@ def retrain_live_ml_signal_bundle(
 
     trained_at = datetime.now(timezone.utc).isoformat()
     bundle = {
-        "version": "GOLD_SIGNAL_ML_LIVE_V1",
+        "version": "GOLD_SIGNAL_ML_ADAPTED_V1",
         "trained_at": trained_at,
         "feature_columns": ML_SIGNAL_FEATURES,
         "buy_reg": buy_reg,

@@ -15,7 +15,7 @@ from ai_engine.ml_signal_strategy import (
     compute_ml_forward_stats,
     find_ml_signal_trades,
     get_ml_learning_history,
-    load_or_train_live_ml_signal_bundle,
+    load_active_live_ml_signal_bundle,
     load_or_train_ml_signal_bundle,
     predict_ml_signal_snapshot,
     retrain_live_ml_signal_bundle,
@@ -607,8 +607,8 @@ def build_gold_chart_payload(
         block_rollover_utc=is_live and config.GOLD_BLOCK_ROLLOVER_UTC,
     ).to_dict()
 
-    # Live dùng model huấn luyện tới 2025-12-27 (vẫn mù hoàn toàn với 2026); CSV lịch sử dùng model purged < 2024-12-28
-    ml_signal_bundle = load_or_train_live_ml_signal_bundle() if is_live else load_or_train_ml_signal_bundle()
+    # Live dùng model đã Tự Học (hoặc bản purged < 2025-12-27 mặc định); CSV lịch sử dùng model purged < 2024-12-28
+    ml_signal_bundle = load_active_live_ml_signal_bundle() if is_live else load_or_train_ml_signal_bundle()
 
     # Chọn chiến lược sinh tín hiệu: mặc định ML_SIGNAL (PASS OOS 2025)
     strat_key = str(strategy).strip().upper()
@@ -1180,7 +1180,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
         if parsed.path == "/api/gold/ml_status":
             try:
-                bundle = load_or_train_live_ml_signal_bundle()
+                bundle = load_active_live_ml_signal_bundle()
                 self._send_json(
                     200,
                     {

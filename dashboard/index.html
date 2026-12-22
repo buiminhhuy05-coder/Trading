@@ -930,7 +930,7 @@
             </h2>
             <div class="ide-shell">
               <div class="ide-bar">
-                <span id="customIndStatus" class="muted">Tự lưu localStorage • cập nhật theo nến 0.5s</span>
+                <span id="customIndStatus" class="muted">Tự lưu localStorage • cập nhật theo nến SSE Realtime</span>
                 <div class="ide-snippets">
                   <button type="button" class="snip-btn" data-snip="plot('EMA', ta.ema(close, 14), '#38bdf8');">+ EMA</button>
                   <button type="button" class="snip-btn" data-snip="plot('RSI MA', ta.ema(ta.rsi(close, 14), 9), '#f59e0b', { pane: 'rsi' });">+ RSI</button>
@@ -2272,8 +2272,18 @@
           volPill.className = 'pill ' + (ck.vol_ok ? 'pill-s' : 'pill-r');
         }
         if (edgePill) {
-          edgePill.textContent = ck.edge_ok ? `Edge: ĐẠT (${ck.edge_gap ?? 0}R)` : `Edge: ${ck.edge_gap ?? 0}R (<0.05R)`;
-          edgePill.className = 'pill ' + (ck.edge_ok ? 'pill-s' : 'pill-t');
+          const bestRVal = Math.max(rb, rs);
+          const gapVal = Number(ck.edge_gap ?? 0);
+          if (ck.edge_ok) {
+            edgePill.textContent = `Tín hiệu: ĐẠT (${bestRVal >= 0 ? '+' : ''}${bestRVal.toFixed(2)}R / lệch ${gapVal.toFixed(2)}R)`;
+            edgePill.className = 'pill pill-s';
+          } else if (bestRVal < Number(ck.min_pred_r ?? 0.12)) {
+            edgePill.textContent = `Kỳ vọng max: ${bestRVal >= 0 ? '+' : ''}${bestRVal.toFixed(3)}R (<0.12R)`;
+            edgePill.className = 'pill pill-t';
+          } else {
+            edgePill.textContent = `Lệch BUY/SELL: ${gapVal.toFixed(3)}R (<0.05R)`;
+            edgePill.className = 'pill pill-t';
+          }
         }
         if (reasonEl) {
           reasonEl.textContent = ck.decision_reason || 'Đang theo dõi nến đóng M15...';
