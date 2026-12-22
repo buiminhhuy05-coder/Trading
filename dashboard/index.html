@@ -774,25 +774,12 @@
               </div>
             </h2>
             <div id="customIndStatus" class="muted" style="margin-bottom:8px;">
-              Hỗ trợ JS thuần hoặc cú pháp TradingView (<code>ta.ema(close, 9)</code>, <code>plot(...)</code>, <code>hline(...)</code>), tự lưu localStorage và cập nhật theo nến 0.5s.
+              Biến/hàm sẵn: <code>open, high, low, close, volume, ta.ema, ta.sma, ta.rsi, ta.atr, ta.crossover, plot, hline, markSignal, alertSignal, print</code> — tự lưu localStorage &amp; chạy theo nến 0.5s.
             </div>
-            <div class="studio-grid">
-              <div>
-                <textarea id="customIndicatorCode" class="ind-editor" spellcheck="false"></textarea>
-                <pre id="customIndConsole" class="ind-console">[Console] Sẵn sàng. Nhấn "Chạy Lên Biểu Đồ" để vẽ chỉ báo ngay lên nến phía trên.</pre>
-              </div>
-              <div style="display:flex; flex-direction:column; gap:8px;">
-                <div style="background:var(--surface-inset); border:1px solid var(--border); border-radius:8px; padding:10px; font-size:0.75rem; line-height:1.5;">
-                  <div class="label" style="margin-bottom:4px;">Hàm &amp; Biến Sẵn Có</div>
-                  <div><code>open, high, low, close, volume</code> (hoặc <code>closes...</code>, <code>hl2, hlc3</code>)</div>
-                  <div><code>ta.sma / ta.ema / ta.rsi / ta.atr</code>, <code>stdev, highest, lowest</code></div>
-                  <div><code>ta.crossover(a, b)</code>, <code>ta.crossunder(a, b)</code></div>
-                  <div><code>plot(name, arr, color, opts)</code> • <code>{ pane: 'rsi' }</code></div>
-                  <div><code>hline(price, title, color)</code> • <code>markSignal(i, 'BUY'|'SELL', text)</code></div>
-                  <div><code>alertSignal(i, 'BUY'|'SELL', msg)</code> • <code>print(...)</code></div>
-                </div>
-                <pre id="pinePreviewBox" class="ind-console" style="display:none; max-height:145px; color:#6ee7b7;"></pre>
-              </div>
+            <div>
+              <textarea id="customIndicatorCode" class="ind-editor" spellcheck="false"></textarea>
+              <pre id="customIndConsole" class="ind-console">[Console] Sẵn sàng. Nhấn "Chạy Lên Biểu Đồ" để vẽ chỉ báo ngay lên nến phía trên.</pre>
+              <pre id="pinePreviewBox" class="ind-console" style="display:none; max-height:165px; color:#6ee7b7;"></pre>
             </div>
           </div>
         </div>
