@@ -1,0 +1,1255 @@
+<!DOCTYPE html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>XAUUSD Realtime Quant Terminal — Kháng Cự Trong Ngày</title>
+    <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
+    <script type="module" src="https://widgets.tradingview-widget.com/w/en/tv-advanced-chart.js"></script>
+    <style>
+      :root {
+        --bg: #080d18;
+        --panel: #0f172a;
+        --panel-alt: #162038;
+        --text: #e5eefb;
+        --muted: #8ea6c8;
+        --green: #3ddc97;
+        --red: #ff5d73;
+        --yellow: #f4d35e;
+        --blue: #5aa9ff;
+        --border: rgba(255, 255, 255, 0.09);
+      }
+
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+        background: linear-gradient(180deg, #080d18 0%, #0f172a 100%);
+        color: var(--text);
+      }
+
+      body { padding: 18px 24px; }
+
+      .header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 16px;
+      }
+
+      .title-group h1 {
+        margin: 0;
+        font-size: 1.5rem;
+        letter-spacing: -0.02em;
+      }
+
+      .title-group .subtitle {
+        color: var(--muted);
+        font-size: 0.84rem;
+        margin-top: 4px;
+      }
+
+      .controls {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      select, button, input {
+        background: var(--panel-alt);
+        color: var(--text);
+        border: 1px solid var(--border);
+        padding: 8px 11px;
+        border-radius: 8px;
+        font-size: 0.83rem;
+        cursor: pointer;
+      }
+
+      button.primary {
+        background: rgba(90, 169, 255, 0.18);
+        border-color: rgba(90, 169, 255, 0.45);
+        color: var(--blue);
+        font-weight: 600;
+      }
+
+      button.live-on {
+        background: rgba(61, 220, 151, 0.16);
+        border-color: rgba(61, 220, 151, 0.45);
+        color: var(--green);
+        font-weight: 700;
+      }
+
+      .badge {
+        background: rgba(61, 220, 151, 0.14);
+        color: var(--green);
+        border: 1px solid rgba(61, 220, 151, 0.35);
+        padding: 7px 12px;
+        border-radius: 999px;
+        font-size: 0.76rem;
+        font-weight: 700;
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+        gap: 12px;
+        margin-bottom: 16px;
+      }
+
+      .card {
+        background: rgba(15, 23, 42, 0.92);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 14px 16px;
+      }
+
+      .label {
+        color: var(--muted);
+        display: block;
+        font-size: 0.72rem;
+        margin-bottom: 6px;
+        text-transform: uppercase;
+        letter-spacing: 0.06rem;
+      }
+
+      .value {
+        font-size: 1.45rem;
+        line-height: 1.15;
+        font-weight: 700;
+      }
+
+      .sub-value {
+        font-size: 0.78rem;
+        color: var(--muted);
+        margin-top: 4px;
+      }
+
+      .positive { color: var(--green); }
+      .negative { color: var(--red); }
+      .neutral { color: var(--yellow); }
+      .blue { color: var(--blue); }
+
+      .main-layout {
+        display: grid;
+        grid-template-columns: 1.65fr 1fr;
+        gap: 16px;
+        margin-bottom: 16px;
+      }
+
+      .panel {
+        background: rgba(15, 23, 42, 0.92);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 16px;
+      }
+
+      .panel h2 {
+        margin: 0 0 12px 0;
+        font-size: 1rem;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+
+      #chartContainer {
+        width: 100%;
+        height: 470px;
+        border-radius: 10px;
+        overflow: hidden;
+      }
+
+      #tvWidgetContainer {
+        width: 100%;
+        height: 470px;
+        border-radius: 10px;
+        overflow: hidden;
+        display: none;
+      }
+
+      #tvWidgetContainer tv-advanced-chart {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+
+      .charts-wrapper.split-view {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+      }
+
+      .tab-bar {
+        display: flex;
+        gap: 6px;
+      }
+
+      .tab-btn {
+        padding: 5px 10px;
+        font-size: 0.78rem;
+        border-radius: 6px;
+        background: var(--panel-alt);
+        color: var(--muted);
+        border: 1px solid var(--border);
+      }
+
+      .tab-btn.active {
+        background: rgba(90, 169, 255, 0.2);
+        color: var(--blue);
+        border-color: rgba(90, 169, 255, 0.5);
+        font-weight: 600;
+      }
+
+      .chart-legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 14px;
+        font-size: 0.8rem;
+        color: var(--muted);
+        margin-bottom: 10px;
+      }
+
+      .dot {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        margin-right: 5px;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.82rem;
+      }
+
+      th, td {
+        text-align: left;
+        padding: 8px 6px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      th {
+        color: var(--muted);
+        font-weight: 600;
+        font-size: 0.72rem;
+        text-transform: uppercase;
+      }
+
+      tr.clickable-row {
+        cursor: pointer;
+        transition: background 0.15s;
+      }
+
+      tr.clickable-row:hover {
+        background: rgba(90, 169, 255, 0.12);
+      }
+
+      .pill {
+        padding: 3px 8px;
+        border-radius: 6px;
+        font-weight: 700;
+        font-size: 0.72rem;
+      }
+
+      .pill-r { background: rgba(255, 93, 115, 0.16); color: var(--red); }
+      .pill-s { background: rgba(61, 220, 151, 0.16); color: var(--green); }
+      .pill-t { background: rgba(244, 211, 94, 0.16); color: var(--yellow); }
+
+      pre.briefing-box {
+        background: #070b14;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 14px;
+        font-family: "Consolas", "Monaco", monospace;
+        font-size: 0.82rem;
+        line-height: 1.48;
+        color: #d7e6ff;
+        white-space: pre-wrap;
+        max-height: 360px;
+        overflow-y: auto;
+        margin: 0;
+      }
+
+      .bottom-grid {
+        display: grid;
+        grid-template-columns: 1.2fr 0.8fr;
+        gap: 16px;
+      }
+
+      .muted { color: var(--muted); font-size: 0.82rem; }
+
+      @media (max-width: 1100px) {
+        .main-layout, .bottom-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="header">
+      <div class="title-group">
+        <h1>XAUUSD Realtime Quant Terminal — Kháng Cự / Hỗ Trợ Trong Ngày</h1>
+        <div class="subtitle" id="sourceSubtitle">Đang kết nối dữ liệu Vàng Realtime...</div>
+      </div>
+
+      <div class="controls">
+        <label class="muted">Nguồn:</label>
+        <select id="sourceSelect">
+          <option value="TV_FX_IDC" selected>🟢 TradingView: XAUUSD · ICE (Chuẩn 3653.55)</option>
+          <option value="TV_OANDA">🟢 TradingView: OANDA:XAUUSD (Spot)</option>
+          <option value="MT5_AUTO">🖥️ MT5 Terminal IPC (XAUUSD Direct)</option>
+          <option value="LIVE_247">⚡ XAUUSD 24/7 (Chạy cả Thứ 7 / CN khi ICE nghỉ)</option>
+          <option value="CSV">📁 Lịch sử XAUUSD CSV (2024–2025)</option>
+        </select>
+
+        <label class="muted">Chiến lược:</label>
+        <select id="strategySelect">
+          <option value="ML_SIGNAL" selected>🤖 ML Ridge 34F + Vol ML (PASS 2Y)</option>
+          <option value="MTF_TREND_PULLBACK">✅ MTF H4+H1+M15 + Vol ML (PASS 2Y)</option>
+          <option value="H1_DONCHIAN_TRAIL">✅ H1 Donchian20 + H4 Trail (PASS 2Y)</option>
+        </select>
+
+        <label class="muted">Vùng cản:</label>
+        <select id="srModeSelect">
+          <option value="intraday" selected>⚡ Trong Ngày (Intraday M15/H1)</option>
+          <option value="swing">🗺️ Đa Khung (Swing H1/H4/D1)</option>
+        </select>
+
+        <label class="muted">Khung:</label>
+        <select id="tfSelect">
+          <option value="M15" selected>M15</option>
+          <option value="H1">H1</option>
+          <option value="H4">H4</option>
+        </select>
+
+        <label class="muted">Vốn:</label>
+        <select id="balanceSelect">
+          <option value="1000">$1,000</option>
+          <option value="2000">$2,000</option>
+          <option value="5000" selected>$5,000 (Chuẩn 2Y)</option>
+          <option value="10000">$10,000</option>
+        </select>
+
+        <label class="muted">Risk:</label>
+        <select id="riskSelect">
+          <option value="0.005">0.5%</option>
+          <option value="0.01" selected>1.0%</option>
+          <option value="0.02">2.0%</option>
+        </select>
+
+        <button class="live-on" id="autoPollBtn">🔄 Realtime 10s: BẬT</button>
+        <div id="liveBadge" class="badge">LIVE REALTIME</div>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <span class="label">Giá XAUUSD / ATR Trong Ngày</span>
+        <div id="goldPriceValue" class="value blue">--</div>
+        <div id="goldAtrSub" class="sub-value">ATR: --</div>
+      </div>
+      <div class="card">
+        <span class="label">Kế Hoạch Lot Chuẩn (1R)</span>
+        <div id="lotPlanValue" class="value positive">--</div>
+        <div id="leverageSub" class="sub-value">Đòn bẩy thực tế: --</div>
+      </div>
+      <div class="card">
+        <span class="label" id="signalStatsCardTitle">Tín Hiệu ML Signal (Kiểm Định 2Y)</span>
+        <div id="signalStatsValue" class="value">--</div>
+        <div id="signalPnlSub" class="sub-value">PnL mô phỏng sau phí: --</div>
+      </div>
+      <div class="card">
+        <span class="label">Machine Learning XAUUSD (34F + Vol ML)</span>
+        <div id="mlBiasValue" class="value neutral">--</div>
+        <div id="mlDetailSub" class="sub-value">Kỳ vọng R &amp; biên độ dự kiến: --</div>
+      </div>
+      <div class="card">
+        <span class="label">Cổng Tin Tức &amp; Biến Động</span>
+        <div id="newsGateValue" class="value positive">--</div>
+        <div id="newsGateSub" class="sub-value">--</div>
+      </div>
+      <div class="card">
+        <span class="label">Trạng Thái XAUUSD / Kỷ Luật Ngày</span>
+        <div id="tradingValue" class="value">--</div>
+        <div id="positionSub" class="sub-value">MT5: <span id="mt5StatusSub">--</span></div>
+      </div>
+    </div>
+
+    <div class="main-layout">
+      <div class="panel">
+        <h2>
+          <span>Biểu Đồ Nến Realtime &amp; Kháng Cự / Hỗ Trợ Trong Ngày</span>
+          <div class="tab-bar">
+            <button class="tab-btn active" data-view="bot">🤖 Biểu đồ Bot AI (Cản &amp; SL/TP)</button>
+            <button class="tab-btn" data-view="tv">📈 TradingView (FX_IDC:XAUUSD)</button>
+            <button class="tab-btn" data-view="split">⚡ Song Song 2 Biểu Đồ</button>
+          </div>
+        </h2>
+        <div id="selectedTradeLabel" class="muted" style="margin-bottom:8px;">Bấm vào 1 lệnh bên dưới để vẽ vạch Entry / SL / TP lên Biểu đồ Bot AI</div>
+        <div class="chart-legend" id="botChartLegend" style="justify-content: space-between; align-items: center;">
+          <div style="display:flex; gap:14px; flex-wrap:wrap;">
+            <span><i class="dot" style="background:#ff5d73"></i>Kháng cự chính (R1–R2)</span>
+            <span><i class="dot" style="background:#3ddc97"></i>Hỗ trợ chính (S1–S2)</span>
+            <span><i class="dot" style="background:#5aa9ff"></i>Mũi tên: Tín hiệu tại vùng cản</span>
+          </div>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <label style="cursor:pointer;"><input type="checkbox" id="showExtraLevelsChk" style="padding:0; vertical-align:middle;" /> Hiện thêm R3/S3 &amp; Đỉnh/Đáy ngày</label>
+            <button id="clearTradeLinesBtn" style="padding:4px 8px; font-size:0.75rem; display:none;">✖ Ẩn vạch SL/TP</button>
+          </div>
+        </div>
+        <div id="chartsWrapper" class="charts-wrapper">
+          <div id="chartContainer"></div>
+          <div id="tvWidgetContainer">
+            <tv-advanced-chart symbol="FX_IDC:XAUUSD" interval="15" timezone="Asia/Ho_Chi_Minh" theme="dark" allow-symbol-change></tv-advanced-chart>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>
+          <span id="srPanelTitle">Bản Đồ Cản Trong Ngày (Intraday)</span>
+          <span id="asOfTime" class="muted">--</span>
+        </h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Mức</th>
+              <th>Vùng giá ($)</th>
+              <th>Cách giá</th>
+              <th>Điểm</th>
+              <th>Nguồn trong ngày</th>
+            </tr>
+          </thead>
+          <tbody id="srTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="bottom-grid">
+      <div class="panel">
+        <h2>
+          <span id="signalsPanelTitle">Tín Hiệu Chiến Lược (Bấm vào dòng để vẽ Entry/SL/TP lên biểu đồ)</span>
+        </h2>
+        <div id="backtestSummaryBanner" class="muted" style="margin-bottom:8px;">Đang tải kết quả kiểm định 2 năm (2024 IS / 2025 OOS)...</div>
+        <table>
+          <thead>
+            <tr>
+              <th>Thời gian (Giờ VN)</th>
+              <th>Lệnh / Mẫu nến</th>
+              <th>Entry</th>
+              <th>SL / TP</th>
+              <th>Lot (Đòn bẩy)</th>
+              <th>Kết quả ($ sau phí)</th>
+            </tr>
+          </thead>
+          <tbody id="tradesTableBody"></tbody>
+        </table>
+      </div>
+
+      <div class="panel">
+        <h2>
+          <span>Bản Tin Quant Briefing &amp; Lệnh MT5 Demo</span>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            <button id="copyBriefingBtn">Copy</button>
+            <button class="primary" id="sendTelegramBtn">Gửi Telegram</button>
+            <select id="mt5OrderTypeSelect" title="Kiểu lệnh MT5: MARKET (khớp ngay), LIMIT (chờ hồi về S/R), STOP (chờ phá vỡ)">
+              <option value="MARKET" selected>MARKET</option>
+              <option value="LIMIT">LIMIT</option>
+              <option value="STOP">STOP</option>
+            </select>
+            <input id="mt5PendingPriceInput" type="number" step="0.1" placeholder="Giá chờ..." style="width:120px; display:none;" title="Giá vào lệnh chờ LIMIT / STOP (để trống khi dùng MARKET)" />
+            <button class="live-on" id="mt5BuyBtn" title="Gửi lệnh BUY theo đúng thông số chiến lược đang chọn vào MT5 Demo">⚡ BUY Demo MT5</button>
+            <button style="background:rgba(255,93,115,0.18);border-color:rgba(255,93,115,0.45);color:var(--red);font-weight:700;" id="mt5SellBtn" title="Gửi lệnh SELL theo đúng thông số chiến lược đang chọn vào MT5 Demo">⚡ SELL Demo MT5</button>
+            <button id="mt5SyncTrailBtn" title="Đồng bộ dời hòa vốn BE (+1.0R) & Trailing SL cho lệnh Demo MT5 đang mở">🛡️ Sync Trail MT5</button>
+          </div>
+        </h2>
+        <pre id="briefingBox" class="briefing-box">Đang tải bản tin phân tích...</pre>
+        <div id="telegramStatus" class="muted" style="margin-top:8px;"></div>
+      </div>
+    </div>
+
+    <div style="margin-top: 16px;">
+      <div class="panel">
+        <h2>
+          <span>Sổ Theo Dõi Forward Paper (paper_sim.jsonl)</span>
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <span id="forwardLedgerBadge" class="muted">--</span>
+            <button class="primary" id="runForwardTickBtn" title="Quét 1 nhịp Forward-test theo nến đóng M15 mới nhất (ghi paper_sim.jsonl và gửi Telegram nếu đã cấu hình)">⚡ Quét 1 Nhịp Forward</button>
+          </div>
+        </h2>
+        <div id="forwardSummaryLine" class="muted" style="margin-bottom:10px; line-height:1.5;">
+          Đang tải sổ theo dõi Forward Paper...
+        </div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Đóng lúc (VN)</th>
+                <th>Lệnh</th>
+                <th>Chiến lược</th>
+                <th>Entry → Exit</th>
+                <th>Kết quả</th>
+                <th>Net ($)</th>
+                <th>R</th>
+              </tr>
+            </thead>
+            <tbody id="forwardTradesBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div style="margin-top: 16px;">
+      <div class="panel">
+        <h2>
+          <span>Thống Kê Khung Giờ Biến Động Mạnh Nhất (Giờ VN UTC+7)</span>
+          <span id="peakHourBadge" class="muted">--</span>
+        </h2>
+        <div id="hourlyChart" style="display:flex; align-items:flex-end; gap:4px; height:115px; padding-top:12px;"></div>
+        <div id="hourlyLegend" class="muted" style="margin-top:8px;"></div>
+      </div>
+    </div>
+
+    <script>
+      let chart = null;
+      let candleSeries = null;
+      let volumeSeries = null;
+      let priceLines = [];
+      let tradeLines = [];
+      let autoPollEnabled = true;
+      let pollTimer = null;
+      let firstLoad = true;
+      let lastViewKey = '';
+      let latestBriefingPlans = null;
+      let latestChartData = null;
+      let chartFetchController = null;
+
+      function initChart() {
+        const container = document.getElementById('chartContainer');
+        chart = LightweightCharts.createChart(container, {
+          layout: {
+            background: { type: 'solid', color: '#070c17' },
+            textColor: '#9fb4d4',
+          },
+          grid: {
+            vertLines: { color: 'rgba(255, 255, 255, 0.04)' },
+            horzLines: { color: 'rgba(255, 255, 255, 0.04)' },
+          },
+          crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+          rightPriceScale: { borderColor: 'rgba(255, 255, 255, 0.12)' },
+          timeScale: {
+            borderColor: 'rgba(255, 255, 255, 0.12)',
+            timeVisible: true,
+            secondsVisible: false,
+          },
+        });
+
+        candleSeries = chart.addCandlestickSeries({
+          upColor: '#3ddc97',
+          downColor: '#ff5d73',
+          borderUpColor: '#3ddc97',
+          borderDownColor: '#ff5d73',
+          wickUpColor: '#3ddc97',
+          wickDownColor: '#ff5d73',
+        });
+
+        volumeSeries = chart.addHistogramSeries({
+          priceFormat: { type: 'volume' },
+          priceScaleId: '',
+        });
+        volumeSeries.priceScale().applyOptions({
+          scaleMargins: { top: 0.82, bottom: 0 },
+        });
+
+        window.addEventListener('resize', () => {
+          chart.applyOptions({ width: container.clientWidth, height: container.clientHeight });
+        });
+      }
+
+      function clearLines(list) {
+        for (const line of list) {
+          try { candleSeries.removePriceLine(line); } catch (e) {}
+        }
+        list.length = 0;
+      }
+
+      function drawSRZones(srMap) {
+        clearLines(priceLines);
+        const res = srMap.resistance || [];
+        const sup = srMap.support || [];
+        const test = srMap.testing || [];
+        const showExtra = document.getElementById('showExtraLevelsChk')?.checked ?? false;
+        const maxCount = showExtra ? 3 : 2;
+
+        res.slice(0, maxCount).forEach((z, idx) => {
+          priceLines.push(candleSeries.createPriceLine({
+            price: z.mid,
+            color: idx === 0 ? '#ff5d73' : 'rgba(255, 93, 115, 0.6)',
+            lineWidth: idx === 0 ? 2 : 1,
+            lineStyle: idx === 0 ? LightweightCharts.LineStyle.Solid : LightweightCharts.LineStyle.Dashed,
+            axisLabelVisible: true,
+            title: `R${idx + 1}`,
+          }));
+        });
+
+        if (test.length > 0) {
+          const z = test[0];
+          priceLines.push(candleSeries.createPriceLine({
+            price: z.mid,
+            color: '#f4d35e',
+            lineWidth: 1,
+            lineStyle: LightweightCharts.LineStyle.Dotted,
+            axisLabelVisible: true,
+            title: 'VÙNG TEST',
+          }));
+        }
+
+        sup.slice(0, maxCount).forEach((z, idx) => {
+          priceLines.push(candleSeries.createPriceLine({
+            price: z.mid,
+            color: idx === 0 ? '#3ddc97' : 'rgba(61, 220, 151, 0.6)',
+            lineWidth: idx === 0 ? 2 : 1,
+            lineStyle: idx === 0 ? LightweightCharts.LineStyle.Solid : LightweightCharts.LineStyle.Dashed,
+            axisLabelVisible: true,
+            title: `S${idx + 1}`,
+          }));
+        });
+
+        if (showExtra) {
+          const refs = srMap.reference_levels || {};
+          for (const key of ['TDH', 'TDL']) {
+            if (refs[key]) {
+              priceLines.push(candleSeries.createPriceLine({
+                price: refs[key],
+                color: 'rgba(244, 211, 94, 0.45)',
+                lineWidth: 1,
+                lineStyle: LightweightCharts.LineStyle.SparseDotted,
+                axisLabelVisible: true,
+                title: key,
+              }));
+            }
+          }
+        }
+      }
+
+      function focusTradeOnChart(trade) {
+        clearLines(tradeLines);
+        document.getElementById('clearTradeLinesBtn').style.display = 'inline-block';
+        tradeLines.push(candleSeries.createPriceLine({
+          price: trade.entry_price,
+          color: '#5aa9ff',
+          lineWidth: 2,
+          lineStyle: LightweightCharts.LineStyle.Solid,
+          axisLabelVisible: true,
+          title: `${trade.side} (${trade.lot_size}L)`,
+        }));
+        tradeLines.push(candleSeries.createPriceLine({
+          price: trade.stop_loss,
+          color: '#ff5d73',
+          lineWidth: 1,
+          lineStyle: LightweightCharts.LineStyle.Dotted,
+          axisLabelVisible: true,
+          title: `SL`,
+        }));
+        tradeLines.push(candleSeries.createPriceLine({
+          price: trade.take_profit,
+          color: '#3ddc97',
+          lineWidth: 1,
+          lineStyle: LightweightCharts.LineStyle.Dotted,
+          axisLabelVisible: true,
+          title: `TP`,
+        }));
+        document.getElementById('selectedTradeLabel').textContent =
+          `Đang soi: ${trade.side} (${trade.pattern}) @ ${trade.entry_price} | SL ${trade.stop_loss} (-$${trade.actual_risk_usd}) | TP ${trade.take_profit} (+$${trade.reward_usd}) | KQ: ${trade.outcome}`;
+      }
+
+      const VN_OFFSET_SEC = 7 * 3600;
+      const formatVnTime = (isoStr) => {
+        if (!isoStr) return '--';
+        const d = new Date(isoStr.endsWith('Z') ? isoStr : isoStr + 'Z');
+        if (Number.isNaN(d.getTime())) return String(isoStr);
+        const vn = new Date(d.getTime() + VN_OFFSET_SEC * 1000);
+        const p = (n) => String(n).padStart(2, '0');
+        return `${vn.getUTCFullYear()}-${p(vn.getUTCMonth() + 1)}-${p(vn.getUTCDate())} ${p(vn.getUTCHours())}:${p(vn.getUTCMinutes())}`;
+      };
+
+      const escapeHtml = (val) =>
+        String(val ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+
+      function renderForwardSummary(fwd, actionNote = '') {
+        const badgeEl = document.getElementById('forwardLedgerBadge');
+        const lineEl = document.getElementById('forwardSummaryLine');
+        const bodyEl = document.getElementById('forwardTradesBody');
+        if (!badgeEl || !lineEl || !bodyEl) return;
+
+        if (!fwd || !fwd.closed_metrics) {
+          badgeEl.textContent = '--';
+          lineEl.textContent = actionNote || 'Chưa có dữ liệu sổ Forward Paper.';
+          bodyEl.innerHTML = '';
+          return;
+        }
+
+        const cm = fwd.closed_metrics;
+        const today = fwd.today || {};
+        const op = fwd.open_position;
+        const pfText = cm.profit_factor === null || cm.profit_factor === undefined ? '∞' : Number(cm.profit_factor).toFixed(2);
+        const netNum = Number(cm.net_pnl_usd || 0);
+        badgeEl.textContent = `${cm.total_trades || 0} lệnh đóng • WR ${Number(cm.win_rate_pct || 0).toFixed(1)}% • Net ${netNum >= 0 ? '+' : ''}$${netNum.toFixed(2)} • PF ${pfText} • DD ${Number(cm.max_drawdown_pct || 0).toFixed(2)}%`;
+        badgeEl.className = netNum > 0 ? 'positive' : netNum < 0 ? 'negative' : 'muted';
+
+        const parts = [];
+        if (op) {
+          const trailTag = op.trailing_active ? 'Trailing SL đang kéo' : op.breakeven_armed ? 'Đã dời BE' : 'SL gốc';
+          parts.push(
+            `⏳ Đang giữ lệnh ảo ${op.side} (${op.strategy}) @ $${Number(op.entry_price).toFixed(2)} | SL $${Number(op.current_sl).toFixed(2)} | ${Number(op.lot_size || 0).toFixed(2)} lot | ${op.bars_held || 0} nến (${trailTag})`
+          );
+        } else {
+          parts.push('Không có lệnh Forward nào đang mở.');
+        }
+        parts.push(
+          `Hôm nay UTC (${today.date_utc || '--'}): ${today.closed_trades || 0} lệnh đóng • ${today.consecutive_losses_today || 0} thua liên tiếp • Net $${Number(today.daily_net_pnl_usd || 0).toFixed(2)} • Tín hiệu đã ghi nhận: ${fwd.seen_signals_count || 0}.`
+        );
+        if (actionNote) parts.push(actionNote);
+        lineEl.textContent = parts.join(' | ');
+
+        const rows = [...(fwd.recent_closed || [])].reverse().slice(0, 10);
+        if (!rows.length) {
+          bodyEl.innerHTML = '<tr><td colspan="7" class="muted">Chưa có lệnh Forward đóng nào được ghi nhận vào paper_sim.jsonl.</td></tr>';
+          return;
+        }
+        bodyEl.innerHTML = rows
+          .map((t) => {
+            const pnl = Number(t.net_pnl_usd || 0);
+            const rVal = Number(t.r_multiple || 0);
+            const cls = pnl > 0 ? 'positive' : pnl < 0 ? 'negative' : 'neutral';
+            const sideCls = t.side === 'BUY' ? 'pill-s' : 'pill-r';
+            return `
+              <tr>
+                <td>${escapeHtml(formatVnTime(t.closed_bar_time))}</td>
+                <td><span class="pill ${sideCls}">${escapeHtml(t.side)}</span></td>
+                <td>${escapeHtml(t.strategy || '--')}</td>
+                <td>$${Number(t.entry_price || 0).toFixed(2)} → $${Number(t.exit_price || 0).toFixed(2)}</td>
+                <td class="${cls}">${escapeHtml(t.outcome)} (${t.bars_held || 0} nến)</td>
+                <td class="${cls}">${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}</td>
+                <td class="${cls}">${rVal >= 0 ? '+' : ''}${rVal.toFixed(2)}R</td>
+              </tr>`;
+          })
+          .join('');
+      }
+
+      async function loadGoldChart(preserveZoom = false) {
+        const source = document.getElementById('sourceSelect').value;
+        const srMode = document.getElementById('srModeSelect').value;
+        const strategy = document.getElementById('strategySelect').value;
+        const tf = document.getElementById('tfSelect').value;
+        const balance = document.getElementById('balanceSelect').value;
+        const risk = document.getElementById('riskSelect').value;
+        const viewKey = `${source}_${srMode}_${strategy}_${tf}`;
+
+        try {
+          if (chartFetchController) chartFetchController.abort();
+          chartFetchController = new AbortController();
+          const res = await fetch(
+            `/api/gold/chart?tf=${tf}&bars=300&balance=${balance}&risk_pct=${risk}&source=${source}&sr_mode=${srMode}&strategy=${strategy}`,
+            { signal: chartFetchController.signal }
+          );
+          const data = await res.json();
+          if (data.error) throw new Error(data.error);
+          latestChartData = data;
+          renderForwardSummary(data.forward_summary);
+
+          const vnCandles = (data.candles || []).map((c) => ({ ...c, time: c.time + VN_OFFSET_SEC }));
+          candleSeries.setData(vnCandles);
+          if (volumeSeries) {
+            const volData = vnCandles.map((c) => ({
+              time: c.time,
+              value: Number(c.volume ?? 0),
+              color: c.close >= c.open ? 'rgba(61, 220, 151, 0.28)' : 'rgba(255, 93, 115, 0.28)',
+            }));
+            volumeSeries.setData(volData);
+          }
+          drawSRZones(data.sr_map);
+
+          const bt = data.backtest_summary?.variants || {};
+          const btKey = data.strategy === 'ML_SIGNAL'
+            ? 'ml_signal_ridge_vol_5k'
+            : data.strategy === 'H1_DONCHIAN_TRAIL'
+              ? 'h1_donchian20_h4_trail_5k'
+              : 'mtf_trend_pullback_ml_vol_5k';
+          const stratTitleMap = {
+            ML_SIGNAL: 'Tín Hiệu ML Ridge 34F + Vol ML (PASS 2Y)',
+            MTF_TREND_PULLBACK: 'Tín Hiệu MTF Trend + Vol ML (PASS 2Y)',
+            H1_DONCHIAN_TRAIL: 'Tín Hiệu H1 Donchian20 + H4 Trail (PASS 2Y)',
+          };
+          const sigCardTitle = document.getElementById('signalStatsCardTitle');
+          if (sigCardTitle) sigCardTitle.textContent = stratTitleMap[data.strategy] || 'Tín Hiệu Chiến Lược';
+          const btVar = bt[btKey];
+          const btBanner = document.getElementById('backtestSummaryBanner');
+          if (btBanner && btVar) {
+            const fm = btVar.full_2y?.metrics || {};
+            const om = btVar.out_of_sample?.metrics || {};
+            const ci = fm.ci95_r ? `[${fm.ci95_r[0]}, ${fm.ci95_r[1]}]` : '--';
+            btBanner.className = btVar.edge_verified ? 'positive' : 'negative';
+            btBanner.style.fontSize = '0.82rem';
+            btBanner.textContent =
+              `Kiểm định 2Y ($5k, NextOpen, Phí Vàng): ${btVar.edge_verified ? '✅ PASS' : '❌ FAIL'} | ` +
+              `Full 2Y: ${fm.total_trades} lệnh, E[R]=${fm.expectancy_r >= 0 ? '+' : ''}${fm.expectancy_r}R, CI95=${ci}, PF=${fm.profit_factor}, DD=${fm.max_drawdown_pct}% | ` +
+              `OOS 2025: E[R]=${om.expectancy_r >= 0 ? '+' : ''}${om.expectancy_r}R, PF=${om.profit_factor}`;
+          }
+
+          const markers = (data.trades || []).slice(-6).map((t) => {
+            const stepSec = data.timeframe === 'H4' ? 14400 : data.timeframe === 'H1' ? 3600 : 900;
+            const alignedTs = Math.floor(t.timestamp / stepSec) * stepSec;
+            return {
+              time: alignedTs + VN_OFFSET_SEC,
+              position: t.side === 'BUY' ? 'belowBar' : 'aboveBar',
+              color: t.side === 'BUY' ? '#3ddc97' : '#ff5d73',
+              shape: t.side === 'BUY' ? 'arrowUp' : 'arrowDown',
+              text: t.side,
+            };
+          });
+          candleSeries.setMarkers(markers);
+
+          if (!preserveZoom || viewKey !== lastViewKey) {
+            const totalBars = data.candles.length;
+            if (totalBars > 85) {
+              chart.timeScale().setVisibleLogicalRange({ from: totalBars - 85, to: totalBars + 5 });
+            } else {
+              chart.timeScale().fitContent();
+            }
+            lastViewKey = viewKey;
+          }
+
+          const nowStr = new Date().toLocaleTimeString();
+          const staleNote = data.data_stale ? ` • ⚠️ DỮ LIỆU TRỄ (${Math.round(data.data_age_seconds / 60)}p)` : '';
+          document.getElementById('sourceSubtitle').textContent =
+            `Nguồn: ${data.source_label} • Chế độ cản: ${data.sr_mode === 'intraday' ? 'Trong Ngày (Intraday)' : 'Đa Khung (Swing)'} • Cập nhật lúc: ${nowStr}${staleNote}`;
+          document.getElementById('liveBadge').textContent = data.is_live ? '🟢 LIVE REALTIME' : '📁 CSV HISTORY';
+          document.getElementById('srPanelTitle').textContent =
+            data.sr_mode === 'intraday' ? 'Bản Đồ Cản Trong Ngày (Intraday)' : 'Bản Đồ Cản Đa Khung (Swing)';
+
+          const mr = data.market_regime || {};
+          const mrBadge = mr.regime && mr.regime !== 'UNKNOWN'
+            ? ` | ${mr.regime === 'SIDEWAY' ? 'Sideway' : 'Trending'} (ADX ${mr.h1_adx})`
+            : '';
+          document.getElementById('goldPriceValue').textContent = `$${data.sr_map.price.toFixed(2)}`;
+          document.getElementById('goldAtrSub').textContent =
+            `ATR đang dùng: $${(data.sr_map.atr_active ?? data.sr_map.atr_h1).toFixed(2)} | Vùng <= $${data.sr_map.max_zone_width.toFixed(2)}${mrBadge}`;
+
+          const buyPlan = data.briefing.buy_plan;
+          const riskWarn = buyPlan.approved === false ? ' ⚠️ VƯỢT TRẦN' : '';
+          document.getElementById('lotPlanValue').textContent =
+            `${buyPlan.lot_size.toFixed(2)} lot (-$${buyPlan.actual_risk_usd} / +$${buyPlan.reward_usd})${riskWarn}`;
+          document.getElementById('lotPlanValue').className = 'value ' + (buyPlan.approved === false ? 'negative' : 'positive');
+          document.getElementById('leverageSub').textContent =
+            `Đòn bẩy thực: ${buyPlan.effective_leverage}x (Trần 15x) | SL trong ngày: $${buyPlan.sl_distance}`;
+
+          const sum = data.summary;
+          document.getElementById('signalStatsValue').textContent =
+            `${sum.wins}W / ${sum.losses}L (${sum.win_rate}%)`;
+          const pnlEl = document.getElementById('signalPnlSub');
+          const openTag = sum.open_trades ? ` | Mở: ${sum.open_trades} (${sum.unrealized_pnl_usd >= 0 ? '+' : ''}$${sum.unrealized_pnl_usd.toFixed(2)})` : '';
+          pnlEl.textContent = `Đã đóng: ${sum.net_pnl_usd >= 0 ? '+' : ''}$${sum.net_pnl_usd.toFixed(2)}${openTag}`;
+          pnlEl.className = 'sub-value ' + (sum.net_pnl_usd >= 0 ? 'positive' : 'negative');
+
+          const ml = data.ml_forecast || {};
+          const mlEl = document.getElementById('mlBiasValue');
+          const mlSub = document.getElementById('mlDetailSub');
+          if (ml && !ml.error && ml.expected_range_usd !== undefined) {
+            const oos = ml.oos_metrics || {};
+            if (ml.ml_pred_r_buy !== undefined && ml.ml_pred_r_sell !== undefined) {
+              const act = ml.ml_signal_action || 'WAIT';
+              mlEl.textContent = `${act} • Vol ~$${ml.expected_range_usd}`;
+              mlEl.className = 'value ' + (act === 'BUY' ? 'positive' : act === 'SELL' ? 'negative' : 'blue');
+              const signB = ml.ml_pred_r_buy >= 0 ? '+' : '';
+              const signS = ml.ml_pred_r_sell >= 0 ? '+' : '';
+              mlSub.textContent =
+                `E[R]: BUY ${signB}${ml.ml_pred_r_buy}R | SELL ${signS}${ml.ml_pred_r_sell}R • Vol R²=${oos.oos_vol_r2_usd ?? '--'} (${ml.volatility_regime})`;
+            } else {
+              mlEl.textContent = `~$${ml.expected_range_usd} (${ml.volatility_regime})`;
+              mlEl.className = 'value blue';
+              mlSub.textContent = `OOS Vol R²=${oos.oos_vol_r2_usd ?? '--'} (MAE ±$${oos.oos_vol_mae_usd ?? '--'}) | Dùng cho SL & lọc choppy (<0.8 ATR)`;
+            }
+          } else {
+            mlEl.textContent = 'N/A';
+            mlSub.textContent = ml.error || 'Chưa đủ dữ liệu ML';
+          }
+
+          const ng = data.news_gate;
+          const ngEl = document.getElementById('newsGateValue');
+          ngEl.textContent = ng.allowed ? 'AN TOÀN' : 'TẠM KHÓA';
+          ngEl.className = 'value ' + (ng.allowed ? 'positive' : 'negative');
+          document.getElementById('newsGateSub').textContent =
+            `${ng.reason} (ATR ratio: ${ng.volatility_ratio ?? 1.0}x)`;
+
+          document.getElementById('asOfTime').textContent = formatVnTime(data.sr_map.as_of) + ' VN';
+
+          // Cập nhật trạng thái MT5 + chuỗi thua hôm nay trên card góc phải
+          const mt5Info = data.mt5_tick || {};
+          const jt = data.journal_today || {};
+          const mt5Sub = document.getElementById('mt5StatusSub');
+          if (mt5Sub) {
+            const consecTxt = `Thua liên tiếp hôm nay: ${jt.consecutive_losses_today ?? 0}/2`;
+            if (mt5Info.connected) {
+              mt5Sub.textContent = `OANDA #${mt5Info.account_login} | Spread $${mt5Info.spread_usd} | ${consecTxt}`;
+            } else {
+              mt5Sub.textContent = `${!mt5Info.skipped && mt5Info.reason ? 'Chưa mở MT5' : 'Web Feed'} | ${consecTxt}`;
+            }
+          }
+
+          // Populate S/R table
+          const srBody = document.getElementById('srTableBody');
+          srBody.innerHTML = '';
+          const allZones = [
+            ...(data.sr_map.resistance || []).slice().reverse().map((z, i, a) => ({ ...z, tag: `R${a.length - i}` })),
+            ...(data.sr_map.testing || []).map((z) => ({ ...z, tag: 'TEST' })),
+            ...(data.sr_map.support || []).map((z, i) => ({ ...z, tag: `S${i + 1}` })),
+          ];
+          for (const z of allZones) {
+            const tr = document.createElement('tr');
+            const pillClass = z.role === 'R' ? 'pill-r' : z.role === 'S' ? 'pill-s' : 'pill-t';
+            const distVal = Number(z.distance ?? 0);
+            const distText = `${distVal >= 0 ? '+' : ''}${distVal.toFixed(1)}$`;
+            tr.innerHTML = `
+              <td><span class="pill ${pillClass}">${z.tag}</span></td>
+              <td><strong>${z.low.toFixed(2)} – ${z.high.toFixed(2)}</strong></td>
+              <td class="${distVal >= 0 ? 'negative' : 'positive'}">${distText}</td>
+              <td>${z.score.toFixed(1)}</td>
+              <td class="muted">${z.sources.join(', ')}${z.flipped ? ' [Đảo]' : ''}</td>
+            `;
+            srBody.appendChild(tr);
+          }
+
+          // Populate Trades table
+          const tBody = document.getElementById('tradesTableBody');
+          tBody.innerHTML = '';
+          const trades = (data.trades || []).slice().reverse();
+          if (trades.length === 0) {
+            tBody.innerHTML = '<tr><td colspan="6" class="muted">Chưa có tín hiệu từ chiến lược đang chọn trong cửa sổ này</td></tr>';
+          } else {
+            trades.forEach((t) => {
+              const tr = document.createElement('tr');
+              tr.className = 'clickable-row';
+              const resClass = t.outcome === 'WIN' ? 'positive' : t.outcome === 'LOSS' ? 'negative' : 'neutral';
+              tr.innerHTML = `
+                <td class="muted">${formatVnTime(t.time)}</td>
+                <td><strong class="${t.side === 'BUY' ? 'positive' : 'negative'}">${t.side}</strong> <span class="muted">(${t.pattern})</span></td>
+                <td>$${t.entry_price.toFixed(2)}</td>
+                <td class="muted">SL $${t.stop_loss.toFixed(2)} / TP $${t.take_profit.toFixed(2)}</td>
+                <td>${t.lot_size.toFixed(2)} lot (${t.effective_leverage}x)</td>
+                <td class="${resClass}"><strong>${t.outcome}</strong> (${t.net_pnl_usd >= 0 ? '+' : ''}$${t.net_pnl_usd.toFixed(2)})</td>
+              `;
+              tr.addEventListener('click', () => focusTradeOnChart(t));
+              tBody.appendChild(tr);
+            });
+            firstLoad = false;
+          }
+
+          document.getElementById('briefingBox').textContent = data.briefing.text;
+          latestBriefingPlans = data.briefing;
+
+          // Render Thống kê 24 khung giờ biến động (Mục 5a)
+          const hv = data.hourly_volatility || {};
+          if (!hv.error && hv.hours && hv.hours.length === 24) {
+            const peak = hv.peak_hour;
+            document.getElementById('peakHourBadge').textContent = peak
+              ? `Đỉnh: ${peak.label} (${peak.session} • TB $${peak.avg_range_usd}/nến)`
+              : '--';
+            const hc = document.getElementById('hourlyChart');
+            hc.innerHTML = hv.hours.map((h) => {
+              const barH = Math.max(6, Math.round((h.intensity_pct / 100) * 86));
+              const color = h.intensity_pct >= 80 ? '#ff5d73' : h.intensity_pct >= 55 ? '#f4d35e' : '#5aa9ff';
+              return `
+                <div title="${h.label} (${h.session}): Biên độ TB $${h.avg_range_usd} | P90 $${h.p90_range_usd} (${h.sample_bars} nến)"
+                     style="flex:1; display:flex; flex-direction:column; align-items:center; gap:3px;">
+                  <div style="width:100%; height:${barH}px; background:${color}; border-radius:3px 3px 0 0; opacity:0.88;"></div>
+                  <span style="font-size:0.65rem; color:#8ea6c8;">${h.hour_vn % 2 === 0 ? h.hour_vn : ''}</span>
+                </div>`;
+            }).join('');
+            const top3 = (hv.top_3_hours || []).map((x) => `${x.label} ($${x.avg_range_usd})`).join(', ');
+            document.getElementById('hourlyLegend').textContent =
+              `Top 3 giờ biến động mạnh nhất: ${top3} • Tổng mẫu: ${hv.total_bars_analyzed} nến M15.`;
+          }
+        } catch (err) {
+          if (err.name === 'AbortError') return;
+          console.error(err);
+          document.getElementById('briefingBox').textContent = 'Lỗi tải dữ liệu biểu đồ: ' + err.message;
+        }
+      }
+
+      async function loadStatus() {
+        try {
+          const res = await fetch('/api/status');
+          const data = await res.json();
+          if (data.error) throw new Error(data.error);
+          const tradingEl = document.getElementById('tradingValue');
+          tradingEl.textContent = data.trading_enabled ? 'LIVE ENABLED' : 'XAUUSD PAPER';
+          tradingEl.className = 'value ' + (data.trading_enabled ? 'neutral' : 'positive');
+          const mt5Sub = document.getElementById('mt5StatusSub');
+          if (mt5Sub && mt5Sub.textContent === '--') {
+            mt5Sub.textContent = `${data.mt5_server} (#${data.mt5_login})`;
+          }
+        } catch (e) {
+          document.getElementById('tradingValue').textContent = 'XAUUSD PAPER';
+          document.getElementById('tradingValue').className = 'value positive';
+        }
+      }
+
+      function schedulePolling() {
+        if (pollTimer) clearInterval(pollTimer);
+        if (autoPollEnabled) {
+          pollTimer = setInterval(() => loadGoldChart(true), 10000);
+        }
+      }
+
+      document.getElementById('autoPollBtn').addEventListener('click', (e) => {
+        autoPollEnabled = !autoPollEnabled;
+        const btn = e.currentTarget;
+        btn.textContent = autoPollEnabled ? '🔄 Realtime 10s: BẬT' : '⏸️ Realtime 10s: TẮT';
+        btn.className = autoPollEnabled ? 'live-on' : '';
+        schedulePolling();
+      });
+
+      for (const id of ['sourceSelect', 'srModeSelect', 'strategySelect', 'tfSelect', 'balanceSelect', 'riskSelect']) {
+        document.getElementById(id).addEventListener('change', () => loadGoldChart(false));
+      }
+
+      document.getElementById('showExtraLevelsChk').addEventListener('change', () => loadGoldChart(true));
+      document.getElementById('clearTradeLinesBtn').addEventListener('click', () => {
+        clearLines(tradeLines);
+        document.getElementById('clearTradeLinesBtn').style.display = 'none';
+        document.getElementById('selectedTradeLabel').textContent = 'Bấm vào 1 lệnh bên dưới để vẽ vạch Entry / SL / TP lên Biểu đồ Bot AI';
+      });
+
+      document.getElementById('copyBriefingBtn').addEventListener('click', () => {
+        const text = document.getElementById('briefingBox').textContent;
+        navigator.clipboard.writeText(text);
+        document.getElementById('telegramStatus').textContent = 'Đã copy bản tin vào clipboard!';
+      });
+
+      async function postJsonWithOptionalToken(url, payload, promptMsg) {
+        const doPost = (token) => {
+          const headers = { 'Content-Type': 'application/json' };
+          if (token) headers['X-API-Token'] = token;
+          return fetch(url, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(payload || {}),
+          });
+        };
+        let token = sessionStorage.getItem('gold_dashboard_api_token') || '';
+        let res = await doPost(token);
+        if (res.status === 401) {
+          const entered = window.prompt(promptMsg || 'Server đang bật DASHBOARD_API_TOKEN. Nhập token:');
+          if (entered) {
+            token = entered.trim();
+            sessionStorage.setItem('gold_dashboard_api_token', token);
+            res = await doPost(token);
+          }
+        }
+        return res;
+      }
+
+      document.getElementById('mt5OrderTypeSelect').addEventListener('change', (e) => {
+        const val = e.currentTarget.value;
+        const inp = document.getElementById('mt5PendingPriceInput');
+        inp.style.display = val === 'MARKET' ? 'none' : 'inline-block';
+        if (val === 'LIMIT' && !inp.value && latestChartData?.sr_map) {
+          const sup = latestChartData.sr_map.support?.[0];
+          if (sup?.high) inp.placeholder = `Gợi ý S1 ~${Number(sup.high).toFixed(2)}`;
+        }
+      });
+
+      document.getElementById('sendTelegramBtn').addEventListener('click', async () => {
+        const statusEl = document.getElementById('telegramStatus');
+        statusEl.textContent = 'Đang gửi tới Telegram...';
+        try {
+          const text = document.getElementById('briefingBox').textContent;
+          const res = await postJsonWithOptionalToken('/api/gold/telegram', { text });
+          const out = await res.json();
+          statusEl.textContent = out.sent
+            ? '✅ Đã gửi bản tin tới Telegram thành công!'
+            : `ℹ️ ${out.reason}`;
+        } catch (e) {
+          statusEl.textContent = 'Lỗi kết nối Telegram: ' + e.message;
+        }
+      });
+
+      async function triggerMt5DemoOrder(side) {
+        const statusEl = document.getElementById('telegramStatus');
+        const orderType = document.getElementById('mt5OrderTypeSelect').value || 'MARKET';
+        const rawPending = Number(document.getElementById('mt5PendingPriceInput').value || 0);
+        const stratPlan = latestChartData?.strategy_order_plans?.[side];
+        const plan = stratPlan || (side === 'BUY' ? latestBriefingPlans?.buy_plan : latestBriefingPlans?.sell_plan);
+        const stratName = stratPlan?.strategy || document.getElementById('strategySelect').value || 'ML_SIGNAL';
+        const balance = Number(document.getElementById('balanceSelect').value || 5000);
+        const risk_pct = Number(document.getElementById('riskSelect').value || 0.01);
+        const source = document.getElementById('sourceSelect').value;
+        const sl_distance = plan?.sl_distance ?? 10.0;
+        const rr_ratio = plan?.effective_rr ?? plan?.rr_ratio ?? 3.0;
+        const tp_price = stratPlan?.take_profit ?? null;
+        const lot = plan?.lot_size ?? 0.01;
+        const ng = latestChartData?.news_gate;
+
+        let pendingEntry = null;
+        if (orderType !== 'MARKET') {
+          if (rawPending > 0) {
+            pendingEntry = rawPending;
+          } else if (orderType === 'LIMIT') {
+            const z = side === 'BUY' ? latestChartData?.sr_map?.support?.[0] : latestChartData?.sr_map?.resistance?.[0];
+            if (z) pendingEntry = Number(side === 'BUY' ? z.high : z.low);
+          }
+          if (!pendingEntry || pendingEntry <= 0) {
+            statusEl.textContent = `⚠️ Lệnh chờ ${orderType} cần nhập "Giá chờ" hợp lệ trước khi gửi.`;
+            return;
+          }
+        }
+
+        const alignNote = stratPlan
+          ? (stratPlan.signal_aligned
+              ? `✅ Khớp tín hiệu ${stratName}${stratPlan.source_signal_time ? ' (' + stratPlan.source_signal_time + ')' : ''}`
+              : `⚠️ Chưa có tín hiệu ${stratName} cùng chiều — dùng SL/TP chuẩn của ${stratName}`)
+          : 'Dùng kế hoạch mặc định từ Briefing';
+        const frNote = stratPlan?.front_run_applied
+          ? `\n• TP Front-run trước vùng cản $${stratPlan.front_run_zone?.mid ?? '--'}: $${tp_price} (R:R 1:${rr_ratio})`
+          : (stratPlan?.near_sr_tight_warning ? `\n⚠️ Cảnh báo: Vùng cản đối diện quá sát (R:R ~${stratPlan.nearest_barrier_rr} < 1.5)` : '');
+        const warnMsg = (ng && !ng.allowed)
+          ? `\n⚠️ CẢNH BÁO: Cổng Tin/Biến động đang KHÓA (${ng.reason}) — Execution Gate sẽ chặn lệnh này.`
+          : '';
+        const typeDesc = orderType === 'MARKET' ? 'THỊ TRƯỜNG (MARKET)' : `CHỜ ${orderType} @ $${pendingEntry.toFixed(2)}`;
+        const ok = window.confirm(
+          `Xác nhận gửi lệnh ${typeDesc} vào MT5 DEMO?\n` +
+          `• Chiến lược: ${stratName} (${alignNote})\n` +
+          `• Chiều: ${side} XAUUSD\n` +
+          `• Khoảng SL: $${sl_distance} | R:R 1:${rr_ratio}` +
+          `${frNote}\n` +
+          `• Lot dự kiến (Gate sẽ tính lại theo tick/giá thực): ${lot} lot (Risk ${risk_pct * 100}% vốn $${balance})${warnMsg}`
+        );
+        if (!ok) {
+          statusEl.textContent = 'Đã hủy lệnh theo xác nhận người dùng.';
+          return;
+        }
+
+        statusEl.textContent = `Đang kiểm duyệt qua Execution Gate và gửi lệnh ${side} ${orderType} XAUUSD tới MT5 Demo...`;
+        try {
+          const res = await postJsonWithOptionalToken('/api/gold/mt5_order', {
+            side,
+            order_type: orderType,
+            entry_price: pendingEntry,
+            sl_distance,
+            rr_ratio,
+            tp_price: orderType === 'MARKET' ? tp_price : null,
+            account_balance: balance,
+            risk_pct,
+            source,
+            symbol: 'XAUUSD',
+            confirmed: true,
+          });
+          const out = await res.json();
+          if (out.executed) {
+            statusEl.textContent = `✅ Đã đặt ${out.order_type || orderType} MT5 #${out.order_id}: ${out.side} ${out.volume} lot ${out.symbol} @ ${out.price} (SL ${out.sl} / TP ${out.tp})`;
+          } else if (out.blocked_by_gate) {
+            statusEl.textContent = `🛡️ EXECUTION GATE CHẶN LỆNH: ${out.reason}`;
+          } else {
+            statusEl.textContent = `⚠️ MT5: ${out.reason}`;
+          }
+        } catch (e) {
+          statusEl.textContent = 'Lỗi gọi API MT5: ' + e.message;
+        }
+      }
+
+      document.getElementById('mt5BuyBtn').addEventListener('click', () => triggerMt5DemoOrder('BUY'));
+      document.getElementById('mt5SellBtn').addEventListener('click', () => triggerMt5DemoOrder('SELL'));
+
+      document.getElementById('mt5SyncTrailBtn').addEventListener('click', async () => {
+        const statusEl = document.getElementById('telegramStatus');
+        statusEl.textContent = 'Đang đồng bộ BE (+1.0R) & Trailing SL trên lệnh Demo MT5...';
+        try {
+          const res = await postJsonWithOptionalToken('/api/gold/mt5_sync_trailing', {
+            symbol: 'XAUUSD',
+            source: document.getElementById('sourceSelect').value || 'TV_FX_IDC',
+            h1_atr: latestChartData?.sr_map?.atr_h1 || 12.0,
+          });
+          const out = await res.json();
+          if (out.ok) {
+            statusEl.textContent = `🛡️ Sync Trail MT5: kiểm tra ${out.checked} vị thế, cập nhật SL ${out.modified} lệnh.`;
+          } else {
+            statusEl.textContent = `ℹ️ Sync Trail MT5: ${out.reason}`;
+          }
+        } catch (e) {
+          statusEl.textContent = 'Lỗi Sync Trail MT5: ' + e.message;
+        }
+      });
+
+      document.getElementById('runForwardTickBtn').addEventListener('click', async () => {
+        const lineEl = document.getElementById('forwardSummaryLine');
+        const btn = document.getElementById('runForwardTickBtn');
+        btn.disabled = true;
+        lineEl.textContent = 'Đang quét nến đóng M15 mới nhất & cập nhật sổ Forward...';
+        try {
+          const payload = {
+            source: document.getElementById('sourceSelect').value || 'TV_FX_IDC',
+            strategy: document.getElementById('strategySelect').value || 'ML_SIGNAL',
+            balance: Number(document.getElementById('balanceSelect').value || 5000),
+            risk_pct: Number(document.getElementById('riskSelect').value || 0.01),
+            notify_telegram: true,
+          };
+          const res = await postJsonWithOptionalToken(
+            '/api/gold/alert_tick',
+            payload,
+            'Server đang bật DASHBOARD_API_TOKEN. Nhập token để chạy Forward Tick:'
+          );
+          const out = await res.json();
+          if (!res.ok || out.error) throw new Error(out.error || `HTTP ${res.status}`);
+          let note = `✅ Đã quét xong (Giá $${Number(out.spot_price || 0).toFixed(2)} | ML: ${out.ml_snapshot?.ml_signal_action || 'HOLD'})`;
+          if (out.opened_now) note += ` • VỪA MỞ ${out.opened_now.side} @ $${Number(out.opened_now.entry_price).toFixed(2)}`;
+          if (out.closed_now) note += ` • VỪA ĐÓNG ${out.closed_now.outcome} ($${Number(out.closed_now.net_pnl_usd).toFixed(2)})`;
+          renderForwardSummary(out.forward_summary, note);
+          loadGoldChart(true);
+        } catch (err) {
+          lineEl.textContent = 'Lỗi quét Forward Tick: ' + err.message;
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      initChart();
+      loadGoldChart(false);
+      loadStatus();
+      schedulePolling();
+
+      document.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          const mode = btn.getAttribute('data-view');
+          const botEl = document.getElementById('chartContainer');
+          const tvEl = document.getElementById('tvWidgetContainer');
+          const wrapEl = document.getElementById('chartsWrapper');
+
+          if (mode === 'bot') {
+            wrapEl.classList.remove('split-view');
+            botEl.style.display = 'block';
+            tvEl.style.display = 'none';
+          } else if (mode === 'tv') {
+            wrapEl.classList.remove('split-view');
+            botEl.style.display = 'none';
+            tvEl.style.display = 'block';
+          } else {
+            wrapEl.classList.add('split-view');
+            botEl.style.display = 'block';
+            tvEl.style.display = 'block';
+          }
+          setTimeout(() => {
+            if (chart && botEl.clientWidth > 0) {
+              chart.applyOptions({ width: botEl.clientWidth, height: botEl.clientHeight });
+            }
+          }, 60);
+        });
+      });
+    </script>
+  </body>
+</html>

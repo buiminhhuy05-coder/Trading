@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: xauusd-quant-terminal
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: DASHBOARD_HOST
+        value: "0.0.0.0"
+      - key: GOLD_ENABLE_BACKGROUND_WORKER
+        value: "0"
+      - key: GOLD_TRADING_ENABLED
+        value: "0"
+      - key: GOLD_DEFAULT_BALANCE_USD
+        value: "5000.0"
+      - key: DASHBOARD_API_TOKEN
+        generateValue: true
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false

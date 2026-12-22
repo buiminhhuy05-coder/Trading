@@ -1,0 +1,18 @@
+services:
+  xauusd-quant:
+    build: .
+    container_name: xauusd-quant
+    restart: unless-stopped
+    ports:
+      - "8001:8001"
+    env_file:
+      - .env
+    environment:
+      - DASHBOARD_HOST=0.0.0.0
+      - DASHBOARD_PORT=8001
+      - GOLD_ENABLE_BACKGROUND_WORKER=1
+      - GOLD_FORWARD_INTERVAL_SECONDS=60
+    volumes:
+      - ./data/journal:/app/data/journal
+      - ./data/cache:/app/data/cache
+    command: ["python", "dashboard_server.py", "--with-worker", "--interval", "60", "--balance", "5000"]
