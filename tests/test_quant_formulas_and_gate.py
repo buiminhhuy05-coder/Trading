@@ -1034,3 +1034,64 @@ def test_tv_stream_du_parsing_and_live_bar_endpoint(monkeypatch):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_continuous_buy_sell_signal_display_sequence():
+    """Kiểm thử chuỗi 20 tín hiệu BUY/SELL xen kẽ liên tục cho chức năng hiển thị tín hiệu và UI Test Loop."""
+    import os
+    import re
+
+    idx = pd.date_range("2025-07-01 00:00", periods=180, freq="15min")
+    t = np.arange(len(idx), dtype=float)
+    close = 3400.0 + 14.0 * np.sin(2.0 * np.pi * t / 12.0)
+    open_p = np.roll(close, 1)
+    open_p[0] = close[0]
+    df = pd.DataFrame(
+        {
+            "open": open_p,
+            "high": np.maximum(open_p, close) + 5.0,
+            "low": np.minimum(open_p, close) - 5.0,
+            "close": close,
+            "volume": 150.0,
+        },
+        index=idx,
+    )
+
+    sigs = [
+        {
+            "time": idx[10 + i * 7].isoformat(),
+            "timestamp": int(idx[10 + i * 7].timestamp()),
+            "side": "BUY" if i % 2 == 0 else "SELL",
+            "pattern": f"TEST_CONT_{i + 1}",
+            "entry_price": float(df["close"].iloc[10 + i * 7]),
+            "sl_distance": 6.0,
+        }
+        for i in range(20)
+    ]
+    out = evaluate_signal_outcomes(
+        df,
+        sigs,
+        account_balance=5000.0,
+        risk_pct=0.01,
+        rr_ratio=3.0,
+        max_hold_bars=4,
+        entry_on_next_open=True,
+        skip_unapproved=False,
+        max_daily_consecutive_losses=0,
+    )
+    assert len(out) == 20
+    sides = [tr["side"] for tr in out]
+    assert sides == ["BUY" if i % 2 == 0 else "SELL" for i in range(20)]
+    for tr in out:
+        assert tr["lot_size"] > 0 and tr["timestamp"] > 0
+        if tr["side"] == "BUY":
+            assert tr["stop_loss"] < tr["entry_price"] < tr["take_profit"]
+        else:
+            assert tr["take_profit"] < tr["entry_price"] < tr["stop_loss"]
+
+    index_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dashboard", "index.html")
+    with open(index_path, "r", encoding="utf-8") as f:
+        html = f.read()
+    for token in ("testSignalLoopBtn", "stepTestSignalLoop", "stopTestSignalLoop", "renderTradesTable"):
+        assert token in html
+    assert re.search(r"<h[3-6]\b", html, flags=re.IGNORECASE) is None

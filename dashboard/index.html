@@ -561,6 +561,10 @@
       <div class="panel">
         <h2>
           <span id="signalsPanelTitle">Tín Hiệu Chiến Lược (Bấm vào dòng để vẽ Entry/SL/TP lên biểu đồ)</span>
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <span id="testSignalStatusBadge" class="muted" style="font-size:0.76rem;"></span>
+            <button id="testSignalLoopBtn" class="primary" title="Chạy giả lập tín hiệu BUY / SELL liên tục trên UI để kiểm tra mũi tên nến, vạch Entry/SL/TP, bảng lệnh và chuông thông báo (không ghi vào paper_sim.jsonl hay gửi MT5)">🧪 Test BUY/SELL Liên Tục: TẮT</button>
+          </div>
         </h2>
         <div id="backtestSummaryBanner" class="muted" style="margin-bottom:8px;">Đang tải kết quả kiểm định 2 năm (2024 IS / 2025 OOS)...</div>
         <table>
@@ -679,7 +683,12 @@
       let customRsiSeries = [];
       let customPriceLines = [];
       let customMarkers = [];
+      let testLoopMarkers = [];
       let customIndicatorActive = false;
+      let testSignalLoopEnabled = false;
+      let testSignalTimer = null;
+      let testSignalStep = 0;
+      let testSimTrades = [];
       let latestVnCandles = [];
       let isSyncingRange = false;
       let autoPollEnabled = true;
@@ -868,7 +877,8 @@
 
       function syncCombinedMarkers() {
         if (!candleSeries) return;
-        const merged = [...latestStrategyMarkers, ...customMarkers]
+        const baseMarkers = testSignalLoopEnabled ? testLoopMarkers : latestStrategyMarkers;
+        const merged = [...baseMarkers, ...customMarkers]
           .filter((m) => m && Number.isFinite(m.time))
           .sort((a, b) => a.time - b.time);
         candleSeries.setMarkers(merged);
@@ -1422,6 +1432,187 @@
         ].join('\n');
       }
 
+      function renderTradesTable(tradesInput) {
+        const tBody = document.getElementById('tradesTableBody');
+        if (!tBody) return;
+        tBody.innerHTML = '';
+        const trades = (tradesInput || []).slice().reverse();
+        if (trades.length === 0) {
+          tBody.innerHTML = '<tr><td colspan="6" class="muted">Chưa có tín hiệu từ chiến lược đang chọn trong cửa sổ này</td></tr>';
+          return;
+        }
+        trades.forEach((t) => {
+          const tr = document.createElement('tr');
+          tr.className = 'clickable-row';
+          const resClass = t.outcome === 'WIN' ? 'positive' : t.outcome === 'LOSS' ? 'negative' : 'neutral';
+          tr.innerHTML = `
+            <td class="muted">${formatVnTime(t.time)}</td>
+            <td><strong class="${t.side === 'BUY' ? 'positive' : 'negative'}">${escapeHtml(t.side)}</strong> <span class="muted">(${escapeHtml(t.pattern)})</span></td>
+            <td>$${Number(t.entry_price).toFixed(2)}</td>
+            <td class="muted">SL $${Number(t.stop_loss).toFixed(2)} / TP $${Number(t.take_profit).toFixed(2)}</td>
+            <td>${Number(t.lot_size).toFixed(2)} lot (${Number(t.effective_leverage)}x)</td>
+            <td class="${resClass}"><strong>${escapeHtml(t.outcome)}</strong> (${Number(t.net_pnl_usd) >= 0 ? '+' : ''}$${Number(t.net_pnl_usd).toFixed(2)})</td>
+          `;
+          tr.addEventListener('click', () => focusTradeOnChart(t));
+          tBody.appendChild(tr);
+        });
+      }
+
+      function renderLiveSignalStatsAndMl(data) {
+        if (!data) return;
+        const sum = data.summary || { wins: 0, losses: 0, win_rate: 0, open_trades: 0, unrealized_pnl_usd: 0, net_pnl_usd: 0 };
+        document.getElementById('signalStatsValue').textContent =
+          `${sum.wins}W / ${sum.losses}L (${sum.win_rate}%)`;
+        const pnlEl = document.getElementById('signalPnlSub');
+        const openTag = sum.open_trades ? ` | Mở: ${sum.open_trades} (${sum.unrealized_pnl_usd >= 0 ? '+' : ''}$${sum.unrealized_pnl_usd.toFixed(2)})` : '';
+        pnlEl.textContent = `Đã đóng: ${sum.net_pnl_usd >= 0 ? '+' : ''}$${sum.net_pnl_usd.toFixed(2)}${openTag}`;
+        pnlEl.className = 'sub-value ' + (sum.net_pnl_usd >= 0 ? 'positive' : 'negative');
+
+        const ml = data.ml_forecast || {};
+        const mlEl = document.getElementById('mlBiasValue');
+        const mlSub = document.getElementById('mlDetailSub');
+        if (ml && !ml.error && ml.expected_range_usd !== undefined) {
+          const oos = ml.oos_metrics || {};
+          if (ml.ml_pred_r_buy !== undefined && ml.ml_pred_r_sell !== undefined) {
+            const act = ml.ml_signal_action || 'WAIT';
+            mlEl.textContent = `${act} • Vol ~$${ml.expected_range_usd}`;
+            mlEl.className = 'value ' + (act === 'BUY' ? 'positive' : act === 'SELL' ? 'negative' : 'blue');
+            const signB = ml.ml_pred_r_buy >= 0 ? '+' : '';
+            const signS = ml.ml_pred_r_sell >= 0 ? '+' : '';
+            mlSub.textContent =
+              `E[R]: BUY ${signB}${ml.ml_pred_r_buy}R | SELL ${signS}${ml.ml_pred_r_sell}R • Vol R²=${oos.oos_vol_r2_usd ?? '--'} (${ml.volatility_regime})`;
+          } else {
+            mlEl.textContent = `~$${ml.expected_range_usd} (${ml.volatility_regime})`;
+            mlEl.className = 'value blue';
+            mlSub.textContent = `OOS Vol R²=${oos.oos_vol_r2_usd ?? '--'} (MAE ±$${oos.oos_vol_mae_usd ?? '--'}) | Dùng cho SL & lọc choppy (<0.8 ATR)`;
+          }
+        } else {
+          mlEl.textContent = 'N/A';
+          mlSub.textContent = ml.error || 'Chưa đủ dữ liệu ML';
+        }
+      }
+
+      function renderTestSignalLoopUi() {
+        const wins = testSimTrades.filter((t) => t.outcome === 'WIN').length;
+        const losses = testSimTrades.filter((t) => t.outcome === 'LOSS').length;
+        const closed = wins + losses;
+        const wr = closed ? ((wins / closed) * 100).toFixed(1) : '0.0';
+        const net = testSimTrades.reduce((acc, t) => acc + Number(t.net_pnl_usd || 0), 0);
+        document.getElementById('signalStatsValue').textContent = `[TEST] ${wins}W / ${losses}L (${wr}%)`;
+        const pnlEl = document.getElementById('signalPnlSub');
+        pnlEl.textContent = `Mô phỏng liên tục #${testSignalStep}: Net ${net >= 0 ? '+' : ''}$${net.toFixed(2)}`;
+        pnlEl.className = 'sub-value ' + (net >= 0 ? 'positive' : 'negative');
+
+        const lastTrade = testSimTrades[testSimTrades.length - 1];
+        if (lastTrade) {
+          const mlEl = document.getElementById('mlBiasValue');
+          const mlSub = document.getElementById('mlDetailSub');
+          mlEl.textContent = `[TEST] ${lastTrade.side}`;
+          mlEl.className = 'value ' + (lastTrade.side === 'BUY' ? 'positive' : 'negative');
+          mlSub.textContent = `Đang test hiển thị ${lastTrade.side} @ $${lastTrade.entry_price.toFixed(2)} (SL $${lastTrade.stop_loss.toFixed(2)} / TP $${lastTrade.take_profit.toFixed(2)})`;
+          focusTradeOnChart(lastTrade);
+        }
+
+        const badgeEl = document.getElementById('testSignalStatusBadge');
+        if (badgeEl) badgeEl.textContent = `Đã phát ${testSignalStep} tín hiệu BUY/SELL thử nghiệm`;
+
+        renderTradesTable(testSimTrades);
+        if (latestVnCandles.length) {
+          const recentTrades = testSimTrades.slice(-6);
+          const n = latestVnCandles.length;
+          testLoopMarkers = recentTrades.map((t, idx) => {
+            const barIdx = Math.max(0, n - recentTrades.length + idx);
+            return {
+              time: latestVnCandles[barIdx].time,
+              position: t.side === 'BUY' ? 'belowBar' : 'aboveBar',
+              color: t.side === 'BUY' ? '#3ddc97' : '#ff5d73',
+              shape: t.side === 'BUY' ? 'arrowUp' : 'arrowDown',
+              text: `TEST ${t.side}`,
+            };
+          });
+        }
+        syncCombinedMarkers();
+      }
+
+      function stepTestSignalLoop() {
+        if (!testSignalLoopEnabled) return;
+        const n = latestVnCandles.length;
+        const spot = n ? Number(latestVnCandles[n - 1].close) : Number(latestChartData?.sr_map?.price || 3570.0);
+        const side = testSignalStep % 2 === 0 ? 'BUY' : 'SELL';
+        const balance = Number(document.getElementById('balanceSelect')?.value || 5000);
+        const riskPct = Number(document.getElementById('riskSelect')?.value || 0.01);
+        const slDist = Math.max(2.0, Number(latestChartData?.sr_map?.atr_active || 8.0));
+        const riskUsd = +(balance * riskPct).toFixed(2);
+        const lotSize = Math.max(0.01, Math.floor((riskUsd / (slDist * 100.0)) * 100) / 100);
+        const actualRisk = +(lotSize * slDist * 100.0).toFixed(2);
+        const rewardUsd = +(actualRisk * 3.0).toFixed(2);
+        const lev = +((lotSize * 100.0 * spot) / Math.max(balance, 1)).toFixed(2);
+
+        if (testSimTrades.length > 0) {
+          const prev = testSimTrades[testSimTrades.length - 1];
+          if (prev.outcome === 'OPEN') {
+            const isWin = (testSignalStep % 3) !== 0;
+            prev.outcome = isWin ? 'WIN' : 'LOSS';
+            prev.net_pnl_usd = isWin ? +(prev.actual_risk_usd * 2.1).toFixed(2) : -prev.actual_risk_usd;
+          }
+        }
+
+        const entry = +spot.toFixed(2);
+        const sl = side === 'BUY' ? +(entry - slDist).toFixed(2) : +(entry + slDist).toFixed(2);
+        const tp = side === 'BUY' ? +(entry + slDist * 3.0).toFixed(2) : +(entry - slDist * 3.0).toFixed(2);
+        const simTrade = {
+          time: new Date().toISOString(),
+          side,
+          pattern: `TEST_LOOP_#${testSignalStep + 1}`,
+          entry_price: entry,
+          stop_loss: sl,
+          take_profit: tp,
+          lot_size: lotSize,
+          effective_leverage: lev,
+          actual_risk_usd: actualRisk,
+          reward_usd: rewardUsd,
+          outcome: 'OPEN',
+          net_pnl_usd: 0.0,
+        };
+        testSimTrades.push(simTrade);
+        if (testSimTrades.length > 10) testSimTrades = testSimTrades.slice(-10);
+        testSignalStep += 1;
+
+        renderTestSignalLoopUi();
+        emitWebAlert({
+          title: `🧪 [TEST] Tín hiệu ${side} #${testSignalStep}`,
+          body: `Entry $${entry.toFixed(2)} | SL $${sl.toFixed(2)} | TP $${tp.toFixed(2)} | ${lotSize.toFixed(2)} lot`,
+          kind: side,
+          tone: side === 'BUY' ? 'positive' : 'negative',
+          badge: `TEST ${side}`,
+        });
+        renderNotificationCenter(latestChartData?.forward_summary);
+      }
+
+      function stopTestSignalLoop() {
+        testSignalLoopEnabled = false;
+        if (testSignalTimer) clearInterval(testSignalTimer);
+        testSignalTimer = null;
+        testSimTrades = [];
+        testLoopMarkers = [];
+        testSignalStep = 0;
+        const btn = document.getElementById('testSignalLoopBtn');
+        if (btn) {
+          btn.textContent = '🧪 Test BUY/SELL Liên Tục: TẮT';
+          btn.className = 'primary';
+        }
+        const badgeEl = document.getElementById('testSignalStatusBadge');
+        if (badgeEl) badgeEl.textContent = '';
+        clearLines(tradeLines);
+        document.getElementById('clearTradeLinesBtn').style.display = 'none';
+        document.getElementById('selectedTradeLabel').textContent = 'Bấm vào 1 lệnh bên dưới để vẽ vạch Entry / SL / TP lên Biểu đồ Bot AI';
+        if (latestChartData) {
+          renderLiveSignalStatsAndMl(latestChartData);
+          renderTradesTable(latestChartData.trades || []);
+        }
+        syncCombinedMarkers();
+      }
+
       function focusTradeOnChart(trade) {
         clearLines(tradeLines);
         document.getElementById('clearTradeLinesBtn').style.display = 'inline-block';
@@ -1642,34 +1833,8 @@
             `Đòn bẩy thực: ${buyPlan.effective_leverage}x (Trần 15x) | SL trong ngày: $${buyPlan.sl_distance}`;
 
           const sum = data.summary;
-          document.getElementById('signalStatsValue').textContent =
-            `${sum.wins}W / ${sum.losses}L (${sum.win_rate}%)`;
-          const pnlEl = document.getElementById('signalPnlSub');
-          const openTag = sum.open_trades ? ` | Mở: ${sum.open_trades} (${sum.unrealized_pnl_usd >= 0 ? '+' : ''}$${sum.unrealized_pnl_usd.toFixed(2)})` : '';
-          pnlEl.textContent = `Đã đóng: ${sum.net_pnl_usd >= 0 ? '+' : ''}$${sum.net_pnl_usd.toFixed(2)}${openTag}`;
-          pnlEl.className = 'sub-value ' + (sum.net_pnl_usd >= 0 ? 'positive' : 'negative');
-
-          const ml = data.ml_forecast || {};
-          const mlEl = document.getElementById('mlBiasValue');
-          const mlSub = document.getElementById('mlDetailSub');
-          if (ml && !ml.error && ml.expected_range_usd !== undefined) {
-            const oos = ml.oos_metrics || {};
-            if (ml.ml_pred_r_buy !== undefined && ml.ml_pred_r_sell !== undefined) {
-              const act = ml.ml_signal_action || 'WAIT';
-              mlEl.textContent = `${act} • Vol ~$${ml.expected_range_usd}`;
-              mlEl.className = 'value ' + (act === 'BUY' ? 'positive' : act === 'SELL' ? 'negative' : 'blue');
-              const signB = ml.ml_pred_r_buy >= 0 ? '+' : '';
-              const signS = ml.ml_pred_r_sell >= 0 ? '+' : '';
-              mlSub.textContent =
-                `E[R]: BUY ${signB}${ml.ml_pred_r_buy}R | SELL ${signS}${ml.ml_pred_r_sell}R • Vol R²=${oos.oos_vol_r2_usd ?? '--'} (${ml.volatility_regime})`;
-            } else {
-              mlEl.textContent = `~$${ml.expected_range_usd} (${ml.volatility_regime})`;
-              mlEl.className = 'value blue';
-              mlSub.textContent = `OOS Vol R²=${oos.oos_vol_r2_usd ?? '--'} (MAE ±$${oos.oos_vol_mae_usd ?? '--'}) | Dùng cho SL & lọc choppy (<0.8 ATR)`;
-            }
-          } else {
-            mlEl.textContent = 'N/A';
-            mlSub.textContent = ml.error || 'Chưa đủ dữ liệu ML';
+          if (!testSignalLoopEnabled) {
+            renderLiveSignalStatsAndMl(data);
           }
 
           const ng = data.news_gate;
@@ -1718,28 +1883,11 @@
           }
 
           // Populate Trades table
-          const tBody = document.getElementById('tradesTableBody');
-          tBody.innerHTML = '';
-          const trades = (data.trades || []).slice().reverse();
-          if (trades.length === 0) {
-            tBody.innerHTML = '<tr><td colspan="6" class="muted">Chưa có tín hiệu từ chiến lược đang chọn trong cửa sổ này</td></tr>';
+          if (testSignalLoopEnabled) {
+            renderTestSignalLoopUi();
           } else {
-            trades.forEach((t) => {
-              const tr = document.createElement('tr');
-              tr.className = 'clickable-row';
-              const resClass = t.outcome === 'WIN' ? 'positive' : t.outcome === 'LOSS' ? 'negative' : 'neutral';
-              tr.innerHTML = `
-                <td class="muted">${formatVnTime(t.time)}</td>
-                <td><strong class="${t.side === 'BUY' ? 'positive' : 'negative'}">${t.side}</strong> <span class="muted">(${t.pattern})</span></td>
-                <td>$${t.entry_price.toFixed(2)}</td>
-                <td class="muted">SL $${t.stop_loss.toFixed(2)} / TP $${t.take_profit.toFixed(2)}</td>
-                <td>${t.lot_size.toFixed(2)} lot (${t.effective_leverage}x)</td>
-                <td class="${resClass}"><strong>${t.outcome}</strong> (${t.net_pnl_usd >= 0 ? '+' : ''}$${t.net_pnl_usd.toFixed(2)})</td>
-              `;
-              tr.addEventListener('click', () => focusTradeOnChart(t));
-              tBody.appendChild(tr);
-            });
-            firstLoad = false;
+            renderTradesTable(data.trades || []);
+            if ((data.trades || []).length) firstLoad = false;
           }
 
           document.getElementById('briefingBox').textContent = data.briefing.text;
@@ -1896,6 +2044,19 @@
       }
 
       document.getElementById('showExtraLevelsChk').addEventListener('change', () => loadGoldChart(true));
+      document.getElementById('testSignalLoopBtn').addEventListener('click', (e) => {
+        if (testSignalLoopEnabled) {
+          stopTestSignalLoop();
+          return;
+        }
+        testSignalLoopEnabled = true;
+        const btn = e.currentTarget;
+        btn.textContent = '⏹ Dừng Test BUY/SELL Liên Tục';
+        btn.className = 'live-on';
+        stepTestSignalLoop();
+        testSignalTimer = setInterval(stepTestSignalLoop, 1500);
+      });
+
       document.getElementById('clearTradeLinesBtn').addEventListener('click', () => {
         clearLines(tradeLines);
         document.getElementById('clearTradeLinesBtn').style.display = 'none';
