@@ -994,6 +994,7 @@
           </div>
           <div id="opsSignalsQuickWrap" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
             <span id="testSignalStatusBadge" class="muted"></span>
+            <button id="toggleSignalRowsBtn" title="Ẩn hoặc hiện lại các dòng lịch sử quét trong bảng">Ẩn lịch sử quét</button>
             <button id="testSignalLoopBtn" class="primary" title="Chạy giả lập tín hiệu BUY / SELL liên tục trên UI (không ghi sổ thật hay gửi MT5)">Test BUY/SELL Liên Tục: TẮT</button>
           </div>
         </h2>
@@ -1006,7 +1007,7 @@
               <thead>
                 <tr>
                   <th id="tradesTimeSortHdr" style="cursor:pointer;" title="Đang sắp xếp mới nhất đến cũ nhất (bấm để đảo chiều)">Thời gian (VN) ↓</th>
-                  <th>Lệnh / Mẫu nến</th>
+                  <th>Lệnh</th>
                   <th>Entry</th>
                   <th>SL / TP</th>
                   <th>Lot (Đòn bẩy)</th>
@@ -2023,11 +2024,22 @@
 
       let tradesSortDesc = true;
       let forwardSortDesc = true;
+      let hideScannedSignals = localStorage.getItem('xau_hide_scanned_signals') === '1';
+
+      function refreshToggleSignalRowsBtn() {
+        const btn = document.getElementById('toggleSignalRowsBtn');
+        if (!btn) return;
+        btn.textContent = hideScannedSignals ? 'Hiện lại lịch sử' : 'Ẩn lịch sử quét';
+      }
 
       function renderTradesTable(tradesInput) {
         const tBody = document.getElementById('tradesTableBody');
         if (!tBody) return;
         tBody.innerHTML = '';
+        if (hideScannedSignals && !testSignalLoopEnabled) {
+          tBody.innerHTML = '<tr><td colspan="6" class="muted">Đã ẩn các dòng lịch sử quét. Bấm "Hiện lại lịch sử" để xem hoặc bật Test BUY/SELL.</td></tr>';
+          return;
+        }
         const sorted = sortNewestFirst(tradesInput, (t) => (t.timestamp !== undefined && t.timestamp !== null ? t.timestamp : t.time));
         const trades = tradesSortDesc ? sorted : sorted.slice().reverse();
         if (trades.length === 0) {
@@ -2038,9 +2050,11 @@
           const tr = document.createElement('tr');
           tr.className = 'clickable-row';
           const resClass = t.outcome === 'WIN' ? 'positive' : t.outcome === 'LOSS' ? 'negative' : 'neutral';
+          const isTestRow = String(t.pattern || '').startsWith('TEST_');
+          const testTag = isTestRow ? ' <span class="pill pill-t">TEST</span>' : '';
           tr.innerHTML = `
             <td class="muted">${formatVnTime(t.time)}</td>
-            <td><strong class="${t.side === 'BUY' ? 'positive' : 'negative'}">${escapeHtml(t.side)}</strong> <span class="muted">(${escapeHtml(t.pattern)})</span></td>
+            <td><span class="pill ${t.side === 'BUY' ? 'pill-s' : 'pill-r'}">${escapeHtml(t.side)}</span>${testTag}</td>
             <td>$${Number(t.entry_price).toFixed(2)}</td>
             <td class="muted">SL $${Number(t.stop_loss).toFixed(2)} / TP $${Number(t.take_profit).toFixed(2)}</td>
             <td>${Number(t.lot_size).toFixed(2)} lot (${Number(t.effective_leverage)}x)</td>
@@ -2670,6 +2684,15 @@
         }
       });
 
+      document.getElementById('toggleSignalRowsBtn')?.addEventListener('click', () => {
+        hideScannedSignals = !hideScannedSignals;
+        localStorage.setItem('xau_hide_scanned_signals', hideScannedSignals ? '1' : '0');
+        refreshToggleSignalRowsBtn();
+        if (!testSignalLoopEnabled) {
+          renderTradesTable(latestChartData?.trades || []);
+        }
+      });
+
       document.getElementById('forwardTimeSortHdr')?.addEventListener('click', (e) => {
         forwardSortDesc = !forwardSortDesc;
         e.currentTarget.textContent = forwardSortDesc ? 'Đóng lúc (VN) ↓' : 'Đóng lúc (VN) ↑';
@@ -3111,6 +3134,7 @@
       const savedCustomCode = localStorage.getItem('xau_custom_indicator_code');
       document.getElementById('customIndicatorCode').value = savedCustomCode || IND_PRESETS.ema_cross;
       refreshNotifyControls();
+      refreshToggleSignalRowsBtn();
 
       initChart();
       loadGoldChart(false);
