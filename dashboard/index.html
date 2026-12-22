@@ -5,157 +5,380 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>XAUUSD Realtime Quant Terminal — Kháng Cự Trong Ngày</title>
     <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
-    <script type="module" src="https://widgets.tradingview-widget.com/w/en/tv-advanced-chart.js"></script>
+    <script src="https://s3.tradingview.com/tv.js" async></script>
     <style>
       :root {
-        --bg: #080d18;
-        --panel: #0f172a;
-        --panel-alt: #162038;
-        --text: #e5eefb;
-        --muted: #8ea6c8;
-        --green: #3ddc97;
-        --red: #ff5d73;
-        --yellow: #f4d35e;
-        --blue: #5aa9ff;
-        --border: rgba(255, 255, 255, 0.09);
+        --bg: #080c14;
+        --surface: #0e1422;
+        --surface-alt: #141c2e;
+        --surface-inset: #0a0f1a;
+        --text: #e6edf7;
+        --muted: #8b9bb4;
+        --green: #10b981;
+        --red: #ef4444;
+        --yellow: #f59e0b;
+        --blue: #3b82f6;
+        --border: rgba(148, 163, 184, 0.14);
+        --border-hover: rgba(148, 163, 184, 0.28);
+        --ring: rgba(59, 130, 246, 0.55);
       }
 
-      * { box-sizing: border-box; }
+      *, *::before, *::after { box-sizing: border-box; }
       html, body {
         margin: 0;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
-        background: linear-gradient(180deg, #080d18 0%, #0f172a 100%);
+        padding: 0;
+        overflow-x: hidden;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: var(--bg);
         color: var(--text);
+        font-size: 14px;
+        line-height: 1.45;
+        -webkit-font-smoothing: antialiased;
       }
 
-      body { padding: 18px 24px; }
+      ::selection { background: rgba(59, 130, 246, 0.35); color: #fff; }
+      ::-webkit-scrollbar { width: 6px; height: 6px; }
+      ::-webkit-scrollbar-track { background: var(--surface-inset); }
+      ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.24); border-radius: 3px; }
+      ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.42); }
 
-      .header {
+      :focus-visible {
+        outline: 2px solid var(--blue);
+        outline-offset: 2px;
+      }
+
+      .app-shell {
+        max-width: 1640px;
+        margin: 0 auto;
+        padding: 14px 18px 24px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .topbar {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 12px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .topbar-head {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        flex-wrap: wrap;
         gap: 12px;
-        margin-bottom: 16px;
+        flex-wrap: wrap;
       }
 
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+      }
+
+      .brand-mark {
+        width: 30px;
+        height: 30px;
+        border-radius: 7px;
+        background: var(--surface-alt);
+        border: 1px solid var(--border-hover);
+        color: var(--yellow);
+        display: grid;
+        place-items: center;
+        flex: 0 0 auto;
+      }
+
+      .title-group { min-width: 0; }
       .title-group h1 {
         margin: 0;
-        font-size: 1.5rem;
-        letter-spacing: -0.02em;
+        font-size: 1.05rem;
+        font-weight: 700;
+        letter-spacing: -0.015em;
+        line-height: 1.25;
       }
 
       .title-group .subtitle {
         color: var(--muted);
-        font-size: 0.84rem;
-        margin-top: 4px;
+        font-size: 0.76rem;
+        margin-top: 2px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
 
-      .controls {
+      .status-strip {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .param-strip {
         display: flex;
         align-items: center;
         flex-wrap: wrap;
         gap: 8px;
+        padding-top: 10px;
+        border-top: 1px solid var(--border);
       }
 
-      select, button, input {
-        background: var(--panel-alt);
-        color: var(--text);
+      .field-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: var(--surface-inset);
         border: 1px solid var(--border);
-        padding: 8px 11px;
-        border-radius: 8px;
-        font-size: 0.83rem;
-        cursor: pointer;
+        border-radius: 7px;
+        padding: 4px 8px;
+        white-space: nowrap;
+        flex: 0 0 auto;
       }
 
-      button.primary {
-        background: rgba(90, 169, 255, 0.18);
-        border-color: rgba(90, 169, 255, 0.45);
-        color: var(--blue);
+      .field-group label {
+        color: var(--muted);
+        font-size: 0.74rem;
         font-weight: 600;
       }
 
+      .field-group select {
+        background: transparent;
+        border: none;
+        padding: 3px 4px;
+        color: var(--text);
+        font-size: 0.78rem;
+        font-weight: 500;
+        cursor: pointer;
+        max-width: 215px;
+      }
+
+      .field-group select option {
+        background: var(--surface);
+        color: var(--text);
+      }
+
+      select, button, input {
+        background: var(--surface-alt);
+        color: var(--text);
+        border: 1px solid var(--border);
+        padding: 6px 10px;
+        border-radius: 7px;
+        font-size: 0.78rem;
+        font-family: inherit;
+        cursor: pointer;
+        transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+      }
+
+      button:hover, select:hover {
+        border-color: var(--border-hover);
+      }
+
+      button:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+
+      button.primary {
+        background: rgba(59, 130, 246, 0.16);
+        border-color: rgba(59, 130, 246, 0.42);
+        color: #93c5fd;
+        font-weight: 600;
+      }
+
+      button.primary:hover {
+        background: rgba(59, 130, 246, 0.24);
+      }
+
       button.live-on {
-        background: rgba(61, 220, 151, 0.16);
-        border-color: rgba(61, 220, 151, 0.45);
-        color: var(--green);
-        font-weight: 700;
+        background: rgba(16, 185, 129, 0.15);
+        border-color: rgba(16, 185, 129, 0.42);
+        color: #34d399;
+        font-weight: 600;
+      }
+
+      button.btn-sell {
+        background: rgba(239, 68, 68, 0.15);
+        border-color: rgba(239, 68, 68, 0.42);
+        color: #f87171;
+        font-weight: 600;
       }
 
       .badge {
-        background: rgba(61, 220, 151, 0.14);
-        color: var(--green);
-        border: 1px solid rgba(61, 220, 151, 0.35);
-        padding: 7px 12px;
-        border-radius: 999px;
-        font-size: 0.76rem;
-        font-weight: 700;
+        background: rgba(16, 185, 129, 0.12);
+        color: #34d399;
+        border: 1px solid rgba(16, 185, 129, 0.34);
+        padding: 5px 10px;
+        border-radius: 6px;
+        font-size: 0.74rem;
+        font-weight: 600;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
       }
 
       .grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
-        gap: 12px;
-        margin-bottom: 16px;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 10px;
       }
 
       .card {
-        background: rgba(15, 23, 42, 0.92);
+        background: var(--surface);
         border: 1px solid var(--border);
-        border-radius: 12px;
-        padding: 14px 16px;
+        border-radius: 9px;
+        padding: 11px 13px;
+        min-width: 0;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
       }
 
       .label {
         color: var(--muted);
         display: block;
-        font-size: 0.72rem;
-        margin-bottom: 6px;
+        font-size: 0.7rem;
+        font-weight: 600;
+        margin-bottom: 5px;
         text-transform: uppercase;
-        letter-spacing: 0.06rem;
+        letter-spacing: 0.04em;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
 
       .value {
-        font-size: 1.45rem;
-        line-height: 1.15;
+        font-size: 1.16rem;
+        line-height: 1.25;
         font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
 
       .sub-value {
-        font-size: 0.78rem;
+        font-size: 0.73rem;
         color: var(--muted);
         margin-top: 4px;
+        line-height: 1.35;
+        font-variant-numeric: tabular-nums;
+        white-space: normal;
+        overflow-wrap: anywhere;
       }
 
       .positive { color: var(--green); }
       .negative { color: var(--red); }
       .neutral { color: var(--yellow); }
-      .blue { color: var(--blue); }
+      .blue { color: #60a5fa; }
+      .muted { color: var(--muted); font-size: 0.78rem; }
 
       .main-layout {
         display: grid;
-        grid-template-columns: 1.65fr 1fr;
-        gap: 16px;
-        margin-bottom: 16px;
+        grid-template-columns: minmax(0, 1fr) 410px;
+        gap: 12px;
+        align-items: start;
+      }
+
+      .right-rail {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        min-width: 0;
       }
 
       .panel {
-        background: rgba(15, 23, 42, 0.92);
+        background: var(--surface);
         border: 1px solid var(--border);
-        border-radius: 14px;
-        padding: 16px;
+        border-radius: 10px;
+        padding: 13px 14px;
+        min-width: 0;
       }
 
       .panel h2 {
-        margin: 0 0 12px 0;
-        font-size: 1rem;
+        margin: 0 0 10px 0;
+        font-size: 0.92rem;
+        font-weight: 600;
         display: flex;
         justify-content: space-between;
         align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .tab-bar {
+        display: inline-flex;
+        gap: 4px;
+        flex-wrap: wrap;
+      }
+
+      .tab-btn, .ops-tab-btn {
+        padding: 5px 10px;
+        font-size: 0.76rem;
+        border-radius: 6px;
+        background: var(--surface-inset);
+        color: var(--muted);
+        border: 1px solid var(--border);
+        font-weight: 500;
+      }
+
+      .tab-btn.active, .ops-tab-btn.active {
+        background: rgba(59, 130, 246, 0.18);
+        color: #93c5fd;
+        border-color: rgba(59, 130, 246, 0.45);
+        font-weight: 600;
+      }
+
+      .chart-legend {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px 14px;
+        font-size: 0.75rem;
+        color: var(--muted);
+        margin-bottom: 8px;
+        padding: 6px 10px;
+        background: var(--surface-inset);
+        border: 1px solid var(--border);
+        border-radius: 7px;
+      }
+
+      .legend-items, .legend-toggles {
+        display: flex;
+        gap: 10px 12px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+
+      .legend-toggles label {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        cursor: pointer;
+        color: var(--text);
+        white-space: nowrap;
+      }
+
+      .dot {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        margin-right: 5px;
+      }
+
+      #chartsWrapper {
+        width: 100%;
+        min-width: 0;
       }
 
       #botChartStack {
         width: 100%;
+        min-width: 0;
         display: flex;
         flex-direction: column;
         gap: 6px;
@@ -163,503 +386,546 @@
 
       #chartContainer {
         width: 100%;
+        min-width: 0;
         height: 410px;
-        border-radius: 10px;
+        border-radius: 8px;
         overflow: hidden;
+        border: 1px solid var(--border);
+        background: var(--surface-inset);
       }
 
       #rsiChartContainer {
         width: 100%;
-        height: 120px;
-        border-radius: 10px;
+        min-width: 0;
+        height: 118px;
+        border-radius: 8px;
         overflow: hidden;
         border: 1px solid var(--border);
+        background: var(--surface-inset);
       }
 
       #tvWidgetContainer {
         width: 100%;
-        height: 470px;
-        border-radius: 10px;
+        min-width: 0;
+        height: 534px;
+        border-radius: 8px;
         overflow: hidden;
+        border: 1px solid var(--border);
+        background: var(--surface-inset);
         display: none;
       }
 
-      #tvWidgetContainer tv-advanced-chart {
+      #tvEmbedMount {
         width: 100%;
         height: 100%;
-        display: block;
       }
 
       .charts-wrapper.split-view {
         display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 12px;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 10px;
       }
 
-      .tab-bar {
-        display: flex;
-        gap: 6px;
+      .charts-wrapper.split-view #tvWidgetContainer {
+        display: block !important;
       }
 
-      .tab-btn {
-        padding: 5px 10px;
-        font-size: 0.78rem;
-        border-radius: 6px;
-        background: var(--panel-alt);
-        color: var(--muted);
-        border: 1px solid var(--border);
-      }
-
-      .tab-btn.active {
-        background: rgba(90, 169, 255, 0.2);
-        color: var(--blue);
-        border-color: rgba(90, 169, 255, 0.5);
-        font-weight: 600;
-      }
-
-      .chart-legend {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 14px;
-        font-size: 0.8rem;
-        color: var(--muted);
-        margin-bottom: 10px;
-      }
-
-      .dot {
-        display: inline-block;
-        width: 10px;
-        height: 10px;
-        border-radius: 50%;
-        margin-right: 5px;
+      .table-wrap {
+        width: 100%;
+        overflow-x: auto;
       }
 
       table {
         width: 100%;
         border-collapse: collapse;
-        font-size: 0.82rem;
+        font-size: 0.78rem;
+        font-variant-numeric: tabular-nums;
       }
 
       th, td {
         text-align: left;
-        padding: 8px 6px;
+        padding: 7px 6px;
         border-bottom: 1px solid var(--border);
+        vertical-align: middle;
       }
 
       th {
         color: var(--muted);
         font-weight: 600;
-        font-size: 0.72rem;
+        font-size: 0.69rem;
         text-transform: uppercase;
+        letter-spacing: 0.04em;
+        white-space: nowrap;
       }
 
       tr.clickable-row {
         cursor: pointer;
-        transition: background 0.15s;
+        transition: background 140ms ease;
       }
 
       tr.clickable-row:hover {
-        background: rgba(90, 169, 255, 0.12);
+        background: rgba(59, 130, 246, 0.1);
       }
 
       .pill {
-        padding: 3px 8px;
-        border-radius: 6px;
-        font-weight: 700;
-        font-size: 0.72rem;
+        display: inline-block;
+        padding: 2px 7px;
+        border-radius: 5px;
+        font-weight: 600;
+        font-size: 0.7rem;
+        white-space: nowrap;
       }
 
-      .pill-r { background: rgba(255, 93, 115, 0.16); color: var(--red); }
-      .pill-s { background: rgba(61, 220, 151, 0.16); color: var(--green); }
-      .pill-t { background: rgba(244, 211, 94, 0.16); color: var(--yellow); }
+      .pill-r { background: rgba(239, 68, 68, 0.15); color: #f87171; }
+      .pill-s { background: rgba(16, 185, 129, 0.15); color: #34d399; }
+      .pill-t { background: rgba(245, 158, 11, 0.15); color: #fbbf24; }
+
+      .mt5-exec-bar {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        align-items: center;
+        margin-bottom: 10px;
+        padding: 8px;
+        background: var(--surface-inset);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+      }
 
       pre.briefing-box {
-        background: #070b14;
+        background: var(--surface-inset);
         border: 1px solid var(--border);
-        border-radius: 10px;
-        padding: 14px;
+        border-radius: 8px;
+        padding: 11px;
         font-family: "Consolas", "Monaco", monospace;
-        font-size: 0.82rem;
+        font-size: 0.76rem;
         line-height: 1.48;
-        color: #d7e6ff;
+        color: #cbd5e1;
         white-space: pre-wrap;
-        max-height: 360px;
+        max-height: 235px;
         overflow-y: auto;
         margin: 0;
       }
 
-      .bottom-grid {
-        display: grid;
-        grid-template-columns: 1.2fr 0.8fr;
-        gap: 16px;
+      .studio-drawer {
+        margin-top: 12px;
+        border-top: 1px solid var(--border);
+        padding-top: 12px;
       }
-
-      .muted { color: var(--muted); font-size: 0.82rem; }
 
       .studio-grid {
         display: grid;
-        grid-template-columns: 1.35fr 0.65fr;
-        gap: 14px;
+        grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.65fr);
+        gap: 12px;
       }
 
       textarea.ind-editor {
         width: 100%;
-        min-height: 230px;
-        background: #070b14;
+        min-height: 165px;
+        background: var(--surface-inset);
         color: #dbeafe;
         border: 1px solid var(--border);
-        border-radius: 10px;
-        padding: 12px;
+        border-radius: 8px;
+        padding: 10px 12px;
         font-family: "Consolas", "Monaco", monospace;
-        font-size: 0.8rem;
+        font-size: 0.78rem;
         line-height: 1.48;
         resize: vertical;
       }
 
       pre.ind-console {
-        background: #060912;
+        background: #060911;
         border: 1px solid var(--border);
-        border-radius: 8px;
-        padding: 10px;
+        border-radius: 7px;
+        padding: 9px 10px;
         font-family: "Consolas", "Monaco", monospace;
-        font-size: 0.76rem;
-        color: #9fb4d4;
+        font-size: 0.74rem;
+        color: var(--muted);
         margin: 8px 0 0 0;
-        max-height: 115px;
+        max-height: 110px;
         overflow-y: auto;
         white-space: pre-wrap;
       }
+
+      .ops-pane { display: none; }
+      .ops-pane.active { display: block; }
 
       .notify-item {
         display: flex;
         justify-content: space-between;
         align-items: flex-start;
         gap: 10px;
-        background: rgba(22, 32, 56, 0.65);
+        background: var(--surface-inset);
         border: 1px solid var(--border);
-        border-radius: 9px;
-        padding: 8px 12px;
-        font-size: 0.8rem;
+        border-radius: 8px;
+        padding: 8px 11px;
+        font-size: 0.78rem;
       }
 
       #toastContainer {
         position: fixed;
-        right: 18px;
-        bottom: 18px;
+        right: 14px;
+        top: 14px;
         z-index: 9999;
         display: flex;
         flex-direction: column;
         gap: 8px;
-        max-width: 360px;
+        max-width: 340px;
+        pointer-events: none;
       }
 
       .toast-card {
-        background: rgba(15, 23, 42, 0.97);
-        border: 1px solid rgba(90, 169, 255, 0.55);
-        border-radius: 10px;
-        padding: 11px 14px;
+        background: var(--surface);
+        border: 1px solid var(--border-hover);
+        border-radius: 8px;
+        padding: 10px 12px;
         box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
-        font-size: 0.82rem;
+        font-size: 0.79rem;
         line-height: 1.4;
+        pointer-events: auto;
       }
 
-      @media (max-width: 1100px) {
-        .main-layout, .bottom-grid, .studio-grid {
-          grid-template-columns: 1fr;
-        }
+      @media (max-width: 1339px) {
+        .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      }
+
+      @media (max-width: 1159px) {
+        .main-layout { grid-template-columns: minmax(0, 1fr); }
+        .charts-wrapper.split-view { grid-template-columns: minmax(0, 1fr); }
+      }
+
+      @media (max-width: 899px) {
+        .app-shell { padding: 10px 12px 18px; }
+        .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .studio-grid { grid-template-columns: minmax(0, 1fr); }
+        th, td { padding: 5px 4px; font-size: 0.72rem; }
       }
     </style>
   </head>
   <body>
-    <div class="header">
-      <div class="title-group">
-        <h1>XAUUSD Realtime Quant Terminal — Kháng Cự / Hỗ Trợ Trong Ngày</h1>
-        <div class="subtitle" id="sourceSubtitle">Đang kết nối dữ liệu Vàng Realtime...</div>
-      </div>
-
-      <div class="controls">
-        <label class="muted">Nguồn:</label>
-        <select id="sourceSelect">
-          <option value="TV_FX_IDC" selected>🟢 TradingView: XAUUSD · ICE (Chuẩn 3653.55)</option>
-          <option value="TV_OANDA">🟢 TradingView: OANDA:XAUUSD (Spot)</option>
-          <option value="MT5_AUTO">🖥️ MT5 Terminal IPC (XAUUSD Direct)</option>
-          <option value="LIVE_247">⚡ XAUUSD 24/7 (Chạy cả Thứ 7 / CN khi ICE nghỉ)</option>
-          <option value="CSV">📁 Lịch sử XAUUSD CSV (2024–2025)</option>
-        </select>
-
-        <label class="muted">Chiến lược:</label>
-        <select id="strategySelect">
-          <option value="ML_SIGNAL" selected>🤖 ML Ridge 34F + Vol ML (PASS 2Y)</option>
-          <option value="MTF_TREND_PULLBACK">✅ MTF H4+H1+M15 + Vol ML (PASS 2Y)</option>
-          <option value="H1_DONCHIAN_TRAIL">✅ H1 Donchian20 + H4 Trail (PASS 2Y)</option>
-        </select>
-
-        <label class="muted">Vùng cản:</label>
-        <select id="srModeSelect">
-          <option value="intraday" selected>⚡ Trong Ngày (Intraday M15/H1)</option>
-          <option value="swing">🗺️ Đa Khung (Swing H1/H4/D1)</option>
-        </select>
-
-        <label class="muted">Khung:</label>
-        <select id="tfSelect">
-          <option value="M15" selected>M15</option>
-          <option value="H1">H1</option>
-          <option value="H4">H4</option>
-        </select>
-
-        <label class="muted">Vốn:</label>
-        <select id="balanceSelect">
-          <option value="1000">$1,000</option>
-          <option value="2000">$2,000</option>
-          <option value="5000" selected>$5,000 (Chuẩn 2Y)</option>
-          <option value="10000">$10,000</option>
-        </select>
-
-        <label class="muted">Risk:</label>
-        <select id="riskSelect">
-          <option value="0.005">0.5%</option>
-          <option value="0.01" selected>1.0%</option>
-          <option value="0.02">2.0%</option>
-        </select>
-
-        <button id="notifyBellBtn" title="Bật/tắt âm thanh chuông & thông báo trình duyệt khi có tín hiệu BUY/SELL mới hoặc Forward đóng/mở lệnh">🔔 Thông báo Web: TẮT</button>
-        <span id="telegramCfgBadge" class="badge" style="background:rgba(142,166,200,0.12); color:var(--muted); border-color:rgba(142,166,200,0.3);">✈️ TG: --</span>
-        <button class="live-on" id="autoPollBtn">🔄 Realtime 0.5s: BẬT</button>
-        <div id="liveBadge" class="badge">LIVE 0.5s</div>
-      </div>
-    </div>
-
-    <div class="grid">
-      <div class="card">
-        <span class="label">Giá XAUUSD / ATR Trong Ngày</span>
-        <div id="goldPriceValue" class="value blue">--</div>
-        <div id="goldAtrSub" class="sub-value">ATR: --</div>
-      </div>
-      <div class="card">
-        <span class="label">Kế Hoạch Lot Chuẩn (1R)</span>
-        <div id="lotPlanValue" class="value positive">--</div>
-        <div id="leverageSub" class="sub-value">Đòn bẩy thực tế: --</div>
-      </div>
-      <div class="card">
-        <span class="label" id="signalStatsCardTitle">Tín Hiệu ML Signal (Kiểm Định 2Y)</span>
-        <div id="signalStatsValue" class="value">--</div>
-        <div id="signalPnlSub" class="sub-value">PnL mô phỏng sau phí: --</div>
-      </div>
-      <div class="card">
-        <span class="label">Machine Learning XAUUSD (34F + Vol ML)</span>
-        <div id="mlBiasValue" class="value neutral">--</div>
-        <div id="mlDetailSub" class="sub-value">Kỳ vọng R &amp; biên độ dự kiến: --</div>
-      </div>
-      <div class="card">
-        <span class="label">Cổng Tin Tức &amp; Biến Động</span>
-        <div id="newsGateValue" class="value positive">--</div>
-        <div id="newsGateSub" class="sub-value">--</div>
-      </div>
-      <div class="card">
-        <span class="label">Trạng Thái XAUUSD / Kỷ Luật Ngày</span>
-        <div id="tradingValue" class="value">--</div>
-        <div id="positionSub" class="sub-value">MT5: <span id="mt5StatusSub">--</span></div>
-      </div>
-    </div>
-
-    <div class="main-layout">
-      <div class="panel">
-        <h2>
-          <span>Biểu Đồ Nến Realtime &amp; Kháng Cự / Hỗ Trợ Trong Ngày</span>
-          <div class="tab-bar">
-            <button class="tab-btn active" data-view="bot">🤖 Biểu đồ Bot AI (Cản &amp; SL/TP)</button>
-            <button class="tab-btn" data-view="tv">📈 TradingView (FX_IDC:XAUUSD)</button>
-            <button class="tab-btn" data-view="split">⚡ Song Song 2 Biểu Đồ</button>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="topbar-head">
+          <div class="brand">
+            <div class="brand-mark" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 5v14"/><rect x="7" y="8" width="4" height="7" rx="1"/>
+                <path d="M17 3v18"/><rect x="15" y="7" width="4" height="9" rx="1"/>
+              </svg>
+            </div>
+            <div class="title-group">
+              <h1>XAUUSD Quant Terminal</h1>
+              <div class="subtitle" id="sourceSubtitle">Đang kết nối dữ liệu XAUUSD Realtime...</div>
+            </div>
           </div>
-        </h2>
-        <div id="selectedTradeLabel" class="muted" style="margin-bottom:8px;">Bấm vào 1 lệnh bên dưới để vẽ vạch Entry / SL / TP lên Biểu đồ Bot AI</div>
-        <div class="chart-legend" id="botChartLegend" style="justify-content: space-between; align-items: center;">
-          <div style="display:flex; gap:14px; flex-wrap:wrap;">
-            <span><i class="dot" style="background:#ff5d73"></i>Kháng cự chính (R1–R2)</span>
-            <span><i class="dot" style="background:#3ddc97"></i>Hỗ trợ chính (S1–S2)</span>
-            <span><i class="dot" style="background:#5aa9ff"></i>Mũi tên: Tín hiệu tại vùng cản</span>
-          </div>
-          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-            <label style="cursor:pointer;"><input type="checkbox" id="indEmaChk" checked style="padding:0; vertical-align:middle;" /> EMA 20/50/200</label>
-            <label style="cursor:pointer;"><input type="checkbox" id="indBbChk" style="padding:0; vertical-align:middle;" /> BB (20,2)</label>
-            <label style="cursor:pointer;"><input type="checkbox" id="indRsiChk" checked style="padding:0; vertical-align:middle;" /> RSI (14)</label>
-            <label style="cursor:pointer;"><input type="checkbox" id="showExtraLevelsChk" style="padding:0; vertical-align:middle;" /> R3/S3 &amp; Đỉnh/Đáy ngày</label>
-            <button class="primary" id="toggleCustomStudioBtn" style="padding:4px 9px; font-size:0.75rem;" title="Mở/thu gọn khung tự nhập code chỉ báo ngay trên Biểu đồ Bot AI">💻 Tự Code Chỉ Báo</button>
-            <button id="clearTradeLinesBtn" style="padding:4px 8px; font-size:0.75rem; display:none;">✖ Ẩn vạch SL/TP</button>
-          </div>
-        </div>
-        <div id="chartsWrapper" class="charts-wrapper">
-          <div id="botChartStack">
-            <div id="chartContainer"></div>
-            <div id="rsiChartContainer"></div>
-          </div>
-          <div id="tvWidgetContainer">
-            <tv-advanced-chart symbol="FX_IDC:XAUUSD" interval="15" timezone="Asia/Ho_Chi_Minh" theme="dark" allow-symbol-change></tv-advanced-chart>
+
+          <div class="status-strip">
+            <span id="telegramCfgBadge" class="badge" style="background:rgba(139,155,180,0.12); color:var(--muted); border-color:var(--border);">TG: --</span>
+            <button id="notifyBellBtn" title="Bật/tắt âm thanh chuông và thông báo trình duyệt">Thông báo Web: TẮT</button>
+            <button class="live-on" id="autoPollBtn">Realtime 0.5s: BẬT</button>
+            <div id="liveBadge" class="badge">LIVE 0.5s</div>
           </div>
         </div>
 
-        <div id="customIndicatorPanel" style="margin-top:14px; border-top:1px solid var(--border); padding-top:12px;">
-          <h2 style="margin-bottom:8px;">
-            <span>💻 Tự Code Chỉ Báo Ngay Trên Biểu Đồ Bot AI</span>
-            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-              <select id="indPresetSelect" title="Chọn mẫu code chỉ báo dựng sẵn">
-                <option value="ema_cross" selected>Mẫu 1: EMA 9/21 Cross + Mũi tên</option>
-                <option value="donchian">Mẫu 2: Donchian Channel 20 Breakout</option>
-                <option value="atr_band">Mẫu 3: SMA 20 ± 2×ATR(14) Envelope</option>
-                <option value="rsi_ob_os">Mẫu 4: RSI(14) Quá Mua/Bán (30/70) + Cross</option>
-              </select>
-              <button class="primary" id="runCustomIndBtn">▶ Chạy Lên Biểu Đồ Bot AI</button>
-              <button id="clearCustomIndBtn">✖ Xóa khỏi Biểu Đồ</button>
-              <button id="exportPineBtn" title="Sinh và copy Pine Script v5 kèm vùng S/R R1-R2/S1-S2 để dán lên TradingView">🍍 Copy Pine v5</button>
+        <div class="param-strip">
+          <div class="field-group">
+            <label for="sourceSelect">Nguồn</label>
+            <select id="sourceSelect">
+              <option value="TV_FX_IDC" selected>TradingView · FX_IDC:XAUUSD</option>
+              <option value="TV_OANDA">TradingView · OANDA:XAUUSD</option>
+              <option value="MT5_AUTO">MT5 Terminal IPC</option>
+              <option value="LIVE_247">XAUUSD 24/7 (Binance Spot)</option>
+              <option value="CSV">Lịch sử CSV (2024–2025)</option>
+            </select>
+          </div>
+
+          <div class="field-group">
+            <label for="strategySelect">Chiến lược</label>
+            <select id="strategySelect">
+              <option value="ML_SIGNAL" selected>ML Ridge 34F + Vol ML</option>
+              <option value="MTF_TREND_PULLBACK">MTF Trend + Vol ML</option>
+              <option value="H1_DONCHIAN_TRAIL">H1 Donchian20 + H4 Trail</option>
+            </select>
+          </div>
+
+          <div class="field-group">
+            <label for="srModeSelect">Vùng cản</label>
+            <select id="srModeSelect">
+              <option value="intraday" selected>Trong ngày (Intraday)</option>
+              <option value="swing">Đa khung (Swing)</option>
+            </select>
+          </div>
+
+          <div class="field-group">
+            <label for="tfSelect">Khung</label>
+            <select id="tfSelect">
+              <option value="M15" selected>M15</option>
+              <option value="H1">H1</option>
+              <option value="H4">H4</option>
+            </select>
+          </div>
+
+          <div class="field-group">
+            <label for="balanceSelect">Vốn</label>
+            <select id="balanceSelect">
+              <option value="1000">$1,000</option>
+              <option value="2000">$2,000</option>
+              <option value="5000" selected>$5,000</option>
+              <option value="10000">$10,000</option>
+            </select>
+          </div>
+
+          <div class="field-group">
+            <label for="riskSelect">Risk</label>
+            <select id="riskSelect">
+              <option value="0.005">0.5%</option>
+              <option value="0.01" selected>1.0%</option>
+              <option value="0.02">2.0%</option>
+            </select>
+          </div>
+        </div>
+      </header>
+
+      <div class="grid">
+        <div class="card">
+          <span class="label">Giá XAUUSD / ATR Ngày</span>
+          <div id="goldPriceValue" class="value blue">--</div>
+          <div id="goldAtrSub" class="sub-value">ATR: --</div>
+        </div>
+        <div class="card">
+          <span class="label">Kế Hoạch Lot (1R)</span>
+          <div id="lotPlanValue" class="value positive">--</div>
+          <div id="leverageSub" class="sub-value">Đòn bẩy thực: --</div>
+        </div>
+        <div class="card">
+          <span class="label" id="signalStatsCardTitle">Tín Hiệu Chiến Lược</span>
+          <div id="signalStatsValue" class="value">--</div>
+          <div id="signalPnlSub" class="sub-value">PnL sau phí: --</div>
+        </div>
+        <div class="card">
+          <span class="label">Machine Learning (34F)</span>
+          <div id="mlBiasValue" class="value neutral">--</div>
+          <div id="mlDetailSub" class="sub-value">Kỳ vọng R &amp; Vol: --</div>
+        </div>
+        <div class="card">
+          <span class="label">Cổng Tin &amp; Biến Động</span>
+          <div id="newsGateValue" class="value positive">--</div>
+          <div id="newsGateSub" class="sub-value">--</div>
+        </div>
+        <div class="card">
+          <span class="label">Trạng Thái / Kỷ Luật</span>
+          <div id="tradingValue" class="value">--</div>
+          <div id="positionSub" class="sub-value">MT5: <span id="mt5StatusSub">--</span></div>
+        </div>
+      </div>
+
+      <div class="main-layout">
+        <div class="panel chart-panel">
+          <h2>
+            <span>Biểu Đồ XAUUSD &amp; Chỉ Báo Tự Code</span>
+            <div class="tab-bar">
+              <button class="tab-btn active" data-view="bot">Bot AI</button>
+              <button class="tab-btn" data-view="tv">TradingView</button>
+              <button class="tab-btn" data-view="split">Song Song</button>
+              <button class="primary" id="toggleCustomStudioBtn" title="Mở hoặc thu gọn trình soạn thảo Code Chỉ Báo ngay dưới biểu đồ">Code Chỉ Báo</button>
             </div>
           </h2>
-          <div id="customIndStatus" class="muted" style="margin-bottom:8px;">
-            Nhập trực tiếp công thức JS hoặc cú pháp gần TradingView (<code>ta.ema(close, 9)</code>, <code>plot(...)</code>, <code>hline(...)</code>) rồi bấm <strong>▶ Chạy Lên Biểu Đồ Bot AI</strong> — tự lưu localStorage &amp; cập nhật mỗi 10s.
-          </div>
-          <div class="studio-grid">
-            <div>
-              <textarea id="customIndicatorCode" class="ind-editor" style="min-height:175px;" spellcheck="false"></textarea>
-              <pre id="customIndConsole" class="ind-console">[Console] Sẵn sàng. Nhấn "▶ Chạy Lên Biểu Đồ Bot AI" để vẽ ngay lên nến phía trên.</pre>
+
+          <div class="chart-legend" id="botChartLegend">
+            <div class="legend-items">
+              <span><i class="dot" style="background:#ef4444"></i>Kháng cự R1–R2</span>
+              <span><i class="dot" style="background:#10b981"></i>Hỗ trợ S1–S2</span>
+              <span><i class="dot" style="background:#3b82f6"></i>Tín hiệu tại cản</span>
             </div>
-            <div style="display:flex; flex-direction:column; gap:8px;">
-              <div style="background:#070b14; border:1px solid var(--border); border-radius:10px; padding:10px; font-size:0.77rem; line-height:1.5;">
-                <div class="label" style="margin-bottom:4px;">Biến &amp; Hàm Hỗ Trợ Sẵn</div>
-                <div><code>open, high, low, close, volume</code> (hoặc số nhiều <code>closes...</code>, <code>hl2, hlc3, ohlc4</code>)</div>
-                <div><code>ta.sma / ta.ema / ta.rsi / ta.atr</code> (hoặc gọi thẳng <code>sma, ema, rsi, atr, stdev, highest, lowest</code>)</div>
-                <div><code>ta.crossover(a, b)</code>, <code>ta.crossunder(a, b)</code></div>
-                <div><code>plot(name, arr, color, opts)</code> hoặc <code>plot(arr, name, color)</code> (thêm <code>{ pane: 'rsi' }</code> để vẽ xuống khung RSI)</div>
-                <div><code>hline(price, label, color, dashed)</code> — Vẽ đường ngang</div>
-                <div><code>markSignal(i, 'BUY'|'SELL', text)</code> • <code>alertSignal(i, 'BUY'|'SELL', msg)</code> • <code>print(...)</code></div>
+            <div class="legend-toggles">
+              <label><input type="checkbox" id="indEmaChk" checked /> EMA 20/50/200</label>
+              <label><input type="checkbox" id="indBbChk" /> BB (20,2)</label>
+              <label><input type="checkbox" id="indRsiChk" checked /> RSI (14)</label>
+              <label><input type="checkbox" id="showExtraLevelsChk" /> R3/S3 &amp; Đỉnh/Đáy ngày</label>
+              <button id="clearTradeLinesBtn" style="padding:3px 8px; font-size:0.72rem; display:none;">Ẩn SL/TP</button>
+            </div>
+          </div>
+
+          <div id="selectedTradeLabel" class="muted" style="margin-bottom:8px;">Bấm vào 1 lệnh ở tab Tín Hiệu Chiến Lược để vẽ vạch Entry / SL / TP lên Biểu đồ Bot AI</div>
+
+          <div id="chartsWrapper" class="charts-wrapper">
+            <div id="botChartStack">
+              <div id="chartContainer"></div>
+              <div id="rsiChartContainer"></div>
+            </div>
+            <div id="tvWidgetContainer">
+              <div id="tvEmbedMount"></div>
+            </div>
+          </div>
+
+          <div id="customIndicatorPanel" class="studio-drawer">
+            <h2>
+              <span>Studio Tự Code Chỉ Báo Trên Biểu Đồ Bot AI</span>
+              <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                <select id="indPresetSelect" title="Chọn mẫu code chỉ báo dựng sẵn">
+                  <option value="ema_cross" selected>Mẫu 1: EMA 9/21 Cross + Mũi tên</option>
+                  <option value="donchian">Mẫu 2: Donchian Channel 20 Breakout</option>
+                  <option value="atr_band">Mẫu 3: SMA 20 ± 2×ATR(14) Envelope</option>
+                  <option value="rsi_ob_os">Mẫu 4: RSI(14) Quá Mua/Bán (30/70) + Cross</option>
+                </select>
+                <button class="primary" id="runCustomIndBtn">Chạy Lên Biểu Đồ</button>
+                <button id="clearCustomIndBtn">Xóa Khỏi Biểu Đồ</button>
+                <button id="exportPineBtn" title="Sinh và copy Pine Script v5 kèm vùng R1/S1 để dán lên TradingView">Copy Pine v5</button>
               </div>
-              <pre id="pinePreviewBox" class="ind-console" style="display:none; max-height:150px; color:#a7f3d0;"></pre>
+            </h2>
+            <div id="customIndStatus" class="muted" style="margin-bottom:8px;">
+              Hỗ trợ JS thuần hoặc cú pháp TradingView (<code>ta.ema(close, 9)</code>, <code>plot(...)</code>, <code>hline(...)</code>), tự lưu localStorage và cập nhật theo nến 0.5s.
+            </div>
+            <div class="studio-grid">
+              <div>
+                <textarea id="customIndicatorCode" class="ind-editor" spellcheck="false"></textarea>
+                <pre id="customIndConsole" class="ind-console">[Console] Sẵn sàng. Nhấn "Chạy Lên Biểu Đồ" để vẽ chỉ báo ngay lên nến phía trên.</pre>
+              </div>
+              <div style="display:flex; flex-direction:column; gap:8px;">
+                <div style="background:var(--surface-inset); border:1px solid var(--border); border-radius:8px; padding:10px; font-size:0.75rem; line-height:1.5;">
+                  <div class="label" style="margin-bottom:4px;">Hàm &amp; Biến Sẵn Có</div>
+                  <div><code>open, high, low, close, volume</code> (hoặc <code>closes...</code>, <code>hl2, hlc3</code>)</div>
+                  <div><code>ta.sma / ta.ema / ta.rsi / ta.atr</code>, <code>stdev, highest, lowest</code></div>
+                  <div><code>ta.crossover(a, b)</code>, <code>ta.crossunder(a, b)</code></div>
+                  <div><code>plot(name, arr, color, opts)</code> • <code>{ pane: 'rsi' }</code></div>
+                  <div><code>hline(price, title, color)</code> • <code>markSignal(i, 'BUY'|'SELL', text)</code></div>
+                  <div><code>alertSignal(i, 'BUY'|'SELL', msg)</code> • <code>print(...)</code></div>
+                </div>
+                <pre id="pinePreviewBox" class="ind-console" style="display:none; max-height:145px; color:#6ee7b7;"></pre>
+              </div>
             </div>
           </div>
         </div>
+
+        <aside class="right-rail">
+          <div class="panel">
+            <h2>
+              <span id="srPanelTitle">Bản Đồ Cản Trong Ngày</span>
+              <span id="asOfTime" class="muted">--</span>
+            </h2>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Mức</th>
+                    <th>Vùng giá ($)</th>
+                    <th>Cách giá</th>
+                    <th>Điểm</th>
+                    <th>Nguồn</th>
+                  </tr>
+                </thead>
+                <tbody id="srTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h2>
+              <span>Bản Tin Quant &amp; MT5 Demo</span>
+              <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                <button id="copyBriefingBtn">Copy</button>
+                <button class="primary" id="sendTelegramBtn">Gửi TG</button>
+                <button id="testTelegramBtn" title="Gửi tin nhắn Ping Test Telegram + trạng thái hiện tại">Test TG</button>
+              </div>
+            </h2>
+
+            <div class="mt5-exec-bar">
+              <select id="mt5OrderTypeSelect" title="Kiểu lệnh MT5: MARKET, LIMIT hoặc STOP">
+                <option value="MARKET" selected>MARKET</option>
+                <option value="LIMIT">LIMIT</option>
+                <option value="STOP">STOP</option>
+              </select>
+              <input id="mt5PendingPriceInput" type="number" step="0.1" placeholder="Giá chờ..." style="width:92px; display:none;" />
+              <button class="live-on" id="mt5BuyBtn">BUY MT5</button>
+              <button class="btn-sell" id="mt5SellBtn">SELL MT5</button>
+              <button id="mt5SyncTrailBtn" title="Đồng bộ BE (+1.0R) & Trailing SL">Sync Trail</button>
+            </div>
+
+            <pre id="briefingBox" class="briefing-box">Đang tải bản tin phân tích...</pre>
+            <div id="telegramStatus" class="muted" style="margin-top:8px;"></div>
+          </div>
+        </aside>
       </div>
 
       <div class="panel">
         <h2>
-          <span id="srPanelTitle">Bản Đồ Cản Trong Ngày (Intraday)</span>
-          <span id="asOfTime" class="muted">--</span>
-        </h2>
-        <table>
-          <thead>
-            <tr>
-              <th>Mức</th>
-              <th>Vùng giá ($)</th>
-              <th>Cách giá</th>
-              <th>Điểm</th>
-              <th>Nguồn trong ngày</th>
-            </tr>
-          </thead>
-          <tbody id="srTableBody"></tbody>
-        </table>
-      </div>
-    </div>
-
-    <div class="bottom-grid">
-      <div class="panel">
-        <h2>
-          <span id="signalsPanelTitle">Tín Hiệu Chiến Lược (Bấm vào dòng để vẽ Entry/SL/TP lên biểu đồ)</span>
-          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-            <span id="testSignalStatusBadge" class="muted" style="font-size:0.76rem;"></span>
-            <button id="testSignalLoopBtn" class="primary" title="Chạy giả lập tín hiệu BUY / SELL liên tục trên UI để kiểm tra mũi tên nến, vạch Entry/SL/TP, bảng lệnh và chuông thông báo (không ghi vào paper_sim.jsonl hay gửi MT5)">🧪 Test BUY/SELL Liên Tục: TẮT</button>
+          <div class="tab-bar" id="opsTabBar">
+            <button class="ops-tab-btn active" data-ops="signals">Tín Hiệu Chiến Lược</button>
+            <button class="ops-tab-btn" data-ops="forward">Forward Paper</button>
+            <button class="ops-tab-btn" data-ops="notify">Thông Báo Realtime</button>
+            <button class="ops-tab-btn" data-ops="hourly">Biến Động 24h VN</button>
+          </div>
+          <div id="opsSignalsQuickWrap" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <span id="testSignalStatusBadge" class="muted"></span>
+            <button id="testSignalLoopBtn" class="primary" title="Chạy giả lập tín hiệu BUY / SELL liên tục trên UI (không ghi sổ thật hay gửi MT5)">Test BUY/SELL Liên Tục: TẮT</button>
           </div>
         </h2>
-        <div id="backtestSummaryBanner" class="muted" style="margin-bottom:8px;">Đang tải kết quả kiểm định 2 năm (2024 IS / 2025 OOS)...</div>
-        <table>
-          <thead>
-            <tr>
-              <th>Thời gian (Giờ VN)</th>
-              <th>Lệnh / Mẫu nến</th>
-              <th>Entry</th>
-              <th>SL / TP</th>
-              <th>Lot (Đòn bẩy)</th>
-              <th>Kết quả ($ sau phí)</th>
-            </tr>
-          </thead>
-          <tbody id="tradesTableBody"></tbody>
-        </table>
-      </div>
 
-      <div class="panel">
-        <h2>
-          <span>Bản Tin Quant Briefing &amp; Lệnh MT5 Demo</span>
-          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-            <button id="copyBriefingBtn">Copy</button>
-            <button class="primary" id="sendTelegramBtn">Gửi Telegram</button>
-            <button id="testTelegramBtn" title="Gửi 1 tin nhắn Ping thử kết nối Telegram + giá/ML hiện tại">🧪 Test Telegram</button>
-            <select id="mt5OrderTypeSelect" title="Kiểu lệnh MT5: MARKET (khớp ngay), LIMIT (chờ hồi về S/R), STOP (chờ phá vỡ)">
-              <option value="MARKET" selected>MARKET</option>
-              <option value="LIMIT">LIMIT</option>
-              <option value="STOP">STOP</option>
-            </select>
-            <input id="mt5PendingPriceInput" type="number" step="0.1" placeholder="Giá chờ..." style="width:120px; display:none;" title="Giá vào lệnh chờ LIMIT / STOP (để trống khi dùng MARKET)" />
-            <button class="live-on" id="mt5BuyBtn" title="Gửi lệnh BUY theo đúng thông số chiến lược đang chọn vào MT5 Demo">⚡ BUY Demo MT5</button>
-            <button style="background:rgba(255,93,115,0.18);border-color:rgba(255,93,115,0.45);color:var(--red);font-weight:700;" id="mt5SellBtn" title="Gửi lệnh SELL theo đúng thông số chiến lược đang chọn vào MT5 Demo">⚡ SELL Demo MT5</button>
-            <button id="mt5SyncTrailBtn" title="Đồng bộ dời hòa vốn BE (+1.0R) & Trailing SL cho lệnh Demo MT5 đang mở">🛡️ Sync Trail MT5</button>
+        <div id="ops-signals" class="ops-pane active">
+          <div id="signalsPanelTitle" class="muted" style="margin-bottom:6px; font-weight:600;">Tín Hiệu Chiến Lược (Bấm vào dòng để vẽ Entry / SL / TP lên Biểu đồ Bot AI)</div>
+          <div id="backtestSummaryBanner" class="muted" style="margin-bottom:8px;">Đang tải kết quả kiểm định 2 năm (2024 IS / 2025 OOS)...</div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Thời gian (VN)</th>
+                  <th>Lệnh / Mẫu nến</th>
+                  <th>Entry</th>
+                  <th>SL / TP</th>
+                  <th>Lot (Đòn bẩy)</th>
+                  <th>Kết quả ($ sau phí)</th>
+                </tr>
+              </thead>
+              <tbody id="tradesTableBody"></tbody>
+            </table>
           </div>
-        </h2>
-        <pre id="briefingBox" class="briefing-box">Đang tải bản tin phân tích...</pre>
-        <div id="telegramStatus" class="muted" style="margin-top:8px;"></div>
-      </div>
-    </div>
+        </div>
 
-    <div style="margin-top: 16px;">
-      <div class="panel">
-        <h2>
-          <span>Sổ Theo Dõi Forward Paper (paper_sim.jsonl)</span>
-          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <div id="ops-forward" class="ops-pane">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
             <span id="forwardLedgerBadge" class="muted">--</span>
-            <button class="primary" id="runForwardTickBtn" title="Quét 1 nhịp Forward-test theo nến đóng M15 mới nhất (ghi paper_sim.jsonl và gửi Telegram nếu đã cấu hình)">⚡ Quét 1 Nhịp Forward</button>
+            <button class="primary" id="runForwardTickBtn">Quét 1 Nhịp Forward</button>
           </div>
-        </h2>
-        <div id="forwardSummaryLine" class="muted" style="margin-bottom:10px; line-height:1.5;">
-          Đang tải sổ theo dõi Forward Paper...
-        </div>
-        <div style="overflow-x:auto;">
-          <table>
-            <thead>
-              <tr>
-                <th>Đóng lúc (VN)</th>
-                <th>Lệnh</th>
-                <th>Chiến lược</th>
-                <th>Entry → Exit</th>
-                <th>Kết quả</th>
-                <th>Net ($)</th>
-                <th>R</th>
-              </tr>
-            </thead>
-            <tbody id="forwardTradesBody"></tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-
-    <div style="margin-top: 16px;">
-      <div class="panel" id="notifyCenterPanel">
-        <h2>
-          <span>🔔 Trung Tâm Thông Báo (Telegram + Chuông Web + Browser Alert)</span>
-          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-            <span id="notifyPermBadge" class="muted">Quyền trình duyệt: --</span>
-            <button id="testWebNotifyBtn" title="Phát âm thanh chuông và hiện popup thử nghiệm ngay trên trình duyệt">🔊 Thử Chuông &amp; Popup</button>
+          <div id="forwardSummaryLine" class="muted" style="margin-bottom:10px; line-height:1.5;">
+            Đang tải sổ theo dõi Forward Paper (paper_sim.jsonl)...
           </div>
-        </h2>
-        <div id="notifyFeedEmpty" class="muted" style="margin-bottom:8px;">
-          Đang theo dõi tín hiệu ML_SIGNAL, sự kiện đóng/mở Forward Paper và trạng thái gửi Telegram...
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Đóng lúc (VN)</th>
+                  <th>Lệnh</th>
+                  <th>Chiến lược</th>
+                  <th>Entry → Exit</th>
+                  <th>Kết quả</th>
+                  <th>Net ($)</th>
+                  <th>R</th>
+                </tr>
+              </thead>
+              <tbody id="forwardTradesBody"></tbody>
+            </table>
+          </div>
         </div>
-        <div id="notifyFeedList" style="display:flex; flex-direction:column; gap:6px; max-height:220px; overflow-y:auto;"></div>
-      </div>
-    </div>
 
-    <div style="margin-top: 16px;">
-      <div class="panel">
-        <h2>
-          <span>Thống Kê Khung Giờ Biến Động Mạnh Nhất (Giờ VN UTC+7)</span>
-          <span id="peakHourBadge" class="muted">--</span>
-        </h2>
-        <div id="hourlyChart" style="display:flex; align-items:flex-end; gap:4px; height:115px; padding-top:12px;"></div>
-        <div id="hourlyLegend" class="muted" style="margin-top:8px;"></div>
+        <div id="ops-notify" class="ops-pane">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+            <span id="notifyPermBadge" class="muted">Trình duyệt: --</span>
+            <button id="testWebNotifyBtn">Thử Chuông &amp; Popup</button>
+          </div>
+          <div id="notifyFeedEmpty" class="muted" style="margin-bottom:8px;">
+            Đang theo dõi tín hiệu ML_SIGNAL, sự kiện đóng/mở Forward Paper và trạng thái gửi Telegram...
+          </div>
+          <div id="notifyFeedList" style="display:flex; flex-direction:column; gap:6px; max-height:240px; overflow-y:auto;"></div>
+        </div>
+
+        <div id="ops-hourly" class="ops-pane">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap;">
+            <span class="muted">Thống kê biên độ trung bình theo từng giờ trong ngày (UTC+7)</span>
+            <span id="peakHourBadge" class="muted">--</span>
+          </div>
+          <div id="hourlyChart" style="display:flex; align-items:flex-end; gap:4px; height:120px; padding-top:12px;"></div>
+          <div id="hourlyLegend" class="muted" style="margin-top:8px;"></div>
+        </div>
       </div>
     </div>
     <div id="toastContainer"></div>
@@ -799,14 +1065,67 @@
           isSyncingRange = false;
         });
 
-        window.addEventListener('resize', () => {
+        const syncChartDimensions = () => {
           if (chart && container.clientWidth > 0) {
-            chart.applyOptions({ width: container.clientWidth, height: container.clientHeight });
+            chart.resize(container.clientWidth, container.clientHeight);
           }
-          if (rsiChart && rsiContainer.clientWidth > 0) {
-            rsiChart.applyOptions({ width: rsiContainer.clientWidth, height: rsiContainer.clientHeight });
+          if (rsiChart && rsiContainer && rsiContainer.clientWidth > 0 && rsiContainer.style.display !== 'none') {
+            rsiChart.resize(rsiContainer.clientWidth, rsiContainer.clientHeight);
           }
-        });
+        };
+
+        if (typeof ResizeObserver !== 'undefined') {
+          const ro = new ResizeObserver(syncChartDimensions);
+          ro.observe(container);
+          if (rsiContainer) ro.observe(rsiContainer);
+        }
+        window.addEventListener('resize', syncChartDimensions);
+      }
+
+      let lastTvConfigKey = '';
+      function mountTradingViewWidget(force = false) {
+        const tvContainer = document.getElementById('tvWidgetContainer');
+        const mount = document.getElementById('tvEmbedMount');
+        if (!tvContainer || !mount || tvContainer.style.display === 'none') return;
+
+        const src = document.getElementById('sourceSelect')?.value || 'TV_FX_IDC';
+        const tf = document.getElementById('tfSelect')?.value || 'M15';
+        const symbol = src === 'TV_OANDA' ? 'OANDA:XAUUSD' : src === 'LIVE_247' ? 'BINANCE:XAUUSDT' : 'FX_IDC:XAUUSD';
+        const interval = tf === 'H4' ? '240' : tf === 'H1' ? '60' : '15';
+        const cfgKey = `${symbol}|${interval}`;
+
+        if (!force && cfgKey === lastTvConfigKey && mount.childElementCount > 0) return;
+
+        if (window.TradingView && typeof window.TradingView.widget === 'function') {
+          lastTvConfigKey = cfgKey;
+          mount.innerHTML = '';
+          new window.TradingView.widget({
+            container_id: 'tvEmbedMount',
+            autosize: true,
+            symbol,
+            interval,
+            timezone: 'Asia/Ho_Chi_Minh',
+            theme: 'dark',
+            style: '1',
+            locale: 'en',
+            toolbar_bg: '#0a0f1a',
+            enable_publishing: false,
+            allow_symbol_change: true,
+            save_image: false,
+            backgroundColor: '#0a0f1a',
+            gridColor: 'rgba(148, 163, 184, 0.08)',
+          });
+        } else {
+          mount.innerHTML = `<div style="height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; padding:20px; text-align:center;">
+            <div class="muted">Đang tải widget TradingView (${escapeHtml(symbol)})...</div>
+            <a href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(symbol)}" target="_blank" rel="noopener" style="color:#60a5fa; text-decoration:none; border:1px solid rgba(59,130,246,0.4); padding:6px 12px; border-radius:6px;">Mở ${escapeHtml(symbol)} trên TradingView</a>
+          </div>`;
+          setTimeout(() => {
+            if (window.TradingView && typeof window.TradingView.widget === 'function') {
+              mountTradingViewWidget(true);
+            }
+          }, 800);
+        }
       }
 
       function clearLines(list) {
@@ -960,15 +1279,15 @@
           </div>
           <div style="color:#d7e6ff;">${escapeHtml(body)}</div>`;
         box.prepend(card);
-        while (box.children.length > 4) box.lastElementChild.remove();
-        setTimeout(() => { if (card.parentNode) card.remove(); }, 9000);
+        while (box.children.length > 2) box.lastElementChild.remove();
+        setTimeout(() => { if (card.parentNode) card.remove(); }, 6000);
       }
 
       function refreshNotifyControls() {
         const bellBtn = document.getElementById('notifyBellBtn');
         const permBadge = document.getElementById('notifyPermBadge');
         if (bellBtn) {
-          bellBtn.textContent = webNotifyEnabled ? '🔔 Thông báo Web: BẬT' : '🔕 Thông báo Web: TẮT';
+          bellBtn.textContent = webNotifyEnabled ? 'Thông báo Web: BẬT' : 'Thông báo Web: TẮT';
           bellBtn.className = webNotifyEnabled ? 'live-on' : '';
         }
         if (permBadge) {
@@ -1295,7 +1614,7 @@
             color: String(color || '#f4d35e'),
             lineWidth: Number(opts.lineWidth || 2),
             lineStyle: opts.dashed ? LightweightCharts.LineStyle.Dashed : LightweightCharts.LineStyle.Solid,
-            lastValueVisible: true,
+            lastValueVisible: Boolean(opts.axisLabel),
             priceLineVisible: false,
             title: name,
           });
@@ -1598,7 +1917,7 @@
         testSignalStep = 0;
         const btn = document.getElementById('testSignalLoopBtn');
         if (btn) {
-          btn.textContent = '🧪 Test BUY/SELL Liên Tục: TẮT';
+          btn.textContent = 'Test BUY/SELL Liên Tục: TẮT';
           btn.className = 'primary';
         }
         const badgeEl = document.getElementById('testSignalStatusBadge');
@@ -1622,7 +1941,7 @@
           lineWidth: 2,
           lineStyle: LightweightCharts.LineStyle.Solid,
           axisLabelVisible: true,
-          title: `${trade.side} (${trade.lot_size}L)`,
+          title: `${trade.side}`,
         }));
         tradeLines.push(candleSeries.createPriceLine({
           price: trade.stop_loss,
@@ -1812,7 +2131,7 @@
           const staleNote = data.data_stale ? ` • ⚠️ DỮ LIỆU TRỄ (${Math.round(data.data_age_seconds / 60)}p)` : '';
           document.getElementById('sourceSubtitle').textContent =
             `Nguồn: ${data.source_label} • Chế độ cản: ${data.sr_mode === 'intraday' ? 'Trong Ngày (Intraday)' : 'Đa Khung (Swing)'} • Cập nhật lúc: ${nowStr}${staleNote}`;
-          document.getElementById('liveBadge').textContent = data.is_live ? '🟢 LIVE 0.5s' : '📁 CSV HISTORY';
+          document.getElementById('liveBadge').textContent = data.is_live ? 'LIVE 0.5s' : 'CSV HISTORY';
           document.getElementById('srPanelTitle').textContent =
             data.sr_mode === 'intraday' ? 'Bản Đồ Cản Trong Ngày (Intraday)' : 'Bản Đồ Cản Đa Khung (Swing)';
 
@@ -1874,7 +2193,7 @@
             const distText = `${distVal >= 0 ? '+' : ''}${distVal.toFixed(1)}$`;
             tr.innerHTML = `
               <td><span class="pill ${pillClass}">${z.tag}</span></td>
-              <td><strong>${z.low.toFixed(2)} – ${z.high.toFixed(2)}</strong></td>
+              <td style="white-space:nowrap;"><strong>${z.low.toFixed(2)} – ${z.high.toFixed(2)}</strong></td>
               <td class="${distVal >= 0 ? 'negative' : 'positive'}">${distText}</td>
               <td>${z.score.toFixed(1)}</td>
               <td class="muted">${z.sources.join(', ')}${z.flipped ? ' [Đảo]' : ''}</td>
@@ -1933,15 +2252,15 @@
           const tgBadge = document.getElementById('telegramCfgBadge');
           if (tgBadge) {
             if (data.telegram_configured) {
-              tgBadge.textContent = '✈️ TG: SẴN SÀNG';
-              tgBadge.style.background = 'rgba(61, 220, 151, 0.14)';
-              tgBadge.style.color = 'var(--green)';
-              tgBadge.style.borderColor = 'rgba(61, 220, 151, 0.35)';
+              tgBadge.textContent = 'TG: SẴN SÀNG';
+              tgBadge.style.background = 'rgba(16, 185, 129, 0.14)';
+              tgBadge.style.color = '#34d399';
+              tgBadge.style.borderColor = 'rgba(16, 185, 129, 0.35)';
             } else {
-              tgBadge.textContent = '✈️ TG: CHƯA CẤU HÌNH';
-              tgBadge.style.background = 'rgba(244, 211, 94, 0.14)';
-              tgBadge.style.color = 'var(--yellow)';
-              tgBadge.style.borderColor = 'rgba(244, 211, 94, 0.35)';
+              tgBadge.textContent = 'TG: CHƯA CẤU HÌNH';
+              tgBadge.style.background = 'rgba(245, 158, 11, 0.14)';
+              tgBadge.style.color = '#fbbf24';
+              tgBadge.style.borderColor = 'rgba(245, 158, 11, 0.35)';
             }
           }
           const mt5Sub = document.getElementById('mt5StatusSub');
@@ -2006,7 +2325,7 @@
             const priceEl = document.getElementById('goldPriceValue');
             if (priceEl && Number.isFinite(spot)) priceEl.textContent = `$${spot.toFixed(2)}`;
             const badgeEl = document.getElementById('liveBadge');
-            if (badgeEl) badgeEl.textContent = '🟢 LIVE 0.5s';
+            if (badgeEl) badgeEl.textContent = 'LIVE 0.5s';
 
             const curKey = `${updated.time}:${updated.close}`;
             if (curKey !== lastFastBarKey) {
@@ -2034,13 +2353,16 @@
       document.getElementById('autoPollBtn').addEventListener('click', (e) => {
         autoPollEnabled = !autoPollEnabled;
         const btn = e.currentTarget;
-        btn.textContent = autoPollEnabled ? '🔄 Realtime 0.5s: BẬT' : '⏸️ Realtime 0.5s: TẮT';
+        btn.textContent = autoPollEnabled ? 'Realtime 0.5s: BẬT' : 'Realtime 0.5s: TẮT';
         btn.className = autoPollEnabled ? 'live-on' : '';
         schedulePolling();
       });
 
       for (const id of ['sourceSelect', 'srModeSelect', 'strategySelect', 'tfSelect', 'balanceSelect', 'riskSelect']) {
-        document.getElementById(id).addEventListener('change', () => loadGoldChart(false));
+        document.getElementById(id).addEventListener('change', () => {
+          loadGoldChart(false);
+          mountTradingViewWidget(true);
+        });
       }
 
       document.getElementById('showExtraLevelsChk').addEventListener('change', () => loadGoldChart(true));
@@ -2049,9 +2371,11 @@
           stopTestSignalLoop();
           return;
         }
+        document.querySelectorAll('.ops-tab-btn').forEach((b) => b.classList.toggle('active', b.getAttribute('data-ops') === 'signals'));
+        document.querySelectorAll('.ops-pane').forEach((p) => p.classList.toggle('active', p.id === 'ops-signals'));
         testSignalLoopEnabled = true;
         const btn = e.currentTarget;
-        btn.textContent = '⏹ Dừng Test BUY/SELL Liên Tục';
+        btn.textContent = 'Dừng Test BUY/SELL Liên Tục';
         btn.className = 'live-on';
         stepTestSignalLoop();
         testSignalTimer = setInterval(stepTestSignalLoop, 1500);
@@ -2371,6 +2695,17 @@
       loadStatus();
       schedulePolling();
 
+      document.querySelectorAll('.ops-tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const targetOps = btn.getAttribute('data-ops');
+          document.querySelectorAll('.ops-tab-btn').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          document.querySelectorAll('.ops-pane').forEach((p) => p.classList.toggle('active', p.id === `ops-${targetOps}`));
+          const qWrap = document.getElementById('opsSignalsQuickWrap');
+          if (qWrap) qWrap.style.display = targetOps === 'signals' ? 'flex' : 'none';
+        });
+      });
+
       document.querySelectorAll('.tab-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
           document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
@@ -2390,17 +2725,19 @@
             wrapEl.classList.remove('split-view');
             botStackEl.style.display = 'none';
             tvEl.style.display = 'block';
+            mountTradingViewWidget(false);
           } else {
             wrapEl.classList.add('split-view');
             botStackEl.style.display = 'flex';
             tvEl.style.display = 'block';
+            mountTradingViewWidget(false);
           }
           setTimeout(() => {
             if (chart && botEl.clientWidth > 0) {
-              chart.applyOptions({ width: botEl.clientWidth, height: botEl.clientHeight });
+              chart.resize(botEl.clientWidth, botEl.clientHeight);
             }
-            if (rsiChart && rsiEl && rsiEl.clientWidth > 0) {
-              rsiChart.applyOptions({ width: rsiEl.clientWidth, height: rsiEl.clientHeight });
+            if (rsiChart && rsiEl && rsiEl.clientWidth > 0 && rsiEl.style.display !== 'none') {
+              rsiChart.resize(rsiEl.clientWidth, rsiEl.clientHeight);
             }
           }, 60);
         });
