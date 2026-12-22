@@ -392,6 +392,7 @@
         overflow: hidden;
         border: 1px solid var(--border);
         background: var(--surface-inset);
+        transition: opacity 0.16s ease;
       }
 
       #rsiChartContainer {
@@ -1193,6 +1194,9 @@
       let tvClockOffsetMs = 0;
       let barCountdownTimer = null;
       let lastLiveBarMeta = null;
+      let activeChartSourceTfKey = '';
+      let chartFetchInFlight = false;
+      let chartFetchSeq = 0;
       let lastCustomRunMs = 0;
       let boundaryRefreshTimer = null;
       let lastFastBarKey = '';
@@ -2574,7 +2578,21 @@
           .join('');
       }
 
+      function setChartSwitchingState(loading, source, tf) {
+        const cEl = document.getElementById('chartContainer');
+        if (cEl) cEl.style.opacity = loading ? '0.52' : '1';
+        if (loading) {
+          const badge = document.getElementById('liveBadge');
+          if (badge) badge.textContent = 'ĐANG TẢI...';
+          const sub = document.getElementById('sourceSubtitle');
+          if (sub && source && tf) {
+            sub.textContent = `Đang tải dữ liệu ${source} (${tf})...`;
+          }
+        }
+      }
+
       async function loadGoldChart(preserveZoom = false) {
+        if (preserveZoom && chartFetchInFlight) return;
         const source = document.getElementById('sourceSelect').value;
         const srMode = document.getElementById('srModeSelect').value;
         const strategy = document.getElementById('strategySelect').value;
@@ -2582,6 +2600,16 @@
         const balance = document.getElementById('balanceSelect').value;
         const risk = document.getElementById('riskSelect').value;
         const viewKey = `${source}_${srMode}_${strategy}_${tf}`;
+        const mySeq = ++chartFetchSeq;
+        chartFetchInFlight = true;
+
+        if (!preserveZoom) {
+          if (boundaryRefreshTimer) {
+            clearTimeout(boundaryRefreshTimer);
+            boundaryRefreshTimer = null;
+          }
+          setChartSwitchingState(true, source, tf);
+        }
 
         try {
           if (chartFetchController) chartFetchController.abort();
@@ -2591,11 +2619,13 @@
             { signal: chartFetchController.signal }
           );
           const data = await res.json();
+          if (mySeq !== chartFetchSeq) return;
           if (data.error) throw new Error(data.error);
           if (data.server_time) {
             tvClockOffsetMs = Number(data.server_time) * 1000 - Date.now();
           }
           latestChartData = data;
+          activeChartSourceTfKey = `${source}_${tf}`;
           renderForwardSummary(data.forward_summary);
 
           const vnCandles = (data.candles || []).map((c) => ({ ...c, time: c.time + VN_OFFSET_SEC }));
@@ -2808,6 +2838,11 @@
           console.error(err);
           const subEl = document.getElementById('sourceSubtitle');
           if (subEl) subEl.textContent = 'Lỗi tải dữ liệu biểu đồ: ' + err.message;
+        } finally {
+          if (mySeq === chartFetchSeq) {
+            chartFetchInFlight = false;
+            setChartSwitchingState(false);
+          }
         }
       }
 
@@ -2874,12 +2909,17 @@
 
       function applyLiveBarUpdate(d) {
         if (!d || !d.ok || !d.bar || !candleSeries || !latestVnCandles.length) return;
+        const source = document.getElementById('sourceSelect')?.value || 'TV_FX_IDC';
+        const tf = document.getElementById('tfSelect')?.value || 'M15';
+        const viewSrcTfKey = `${source}_${tf}`;
+        const dSource = String(d.source || source).toUpperCase();
+        const dTf = String(d.timeframe || tf).toUpperCase();
+        if (chartFetchInFlight || activeChartSourceTfKey !== viewSrcTfKey || dSource !== source || dTf !== tf) return;
+
         if (d.server_time) {
           tvClockOffsetMs = Number(d.server_time) * 1000 - Date.now();
         }
         const b = d.bar;
-        const source = document.getElementById('sourceSelect')?.value || 'TV_FX_IDC';
-        const tf = document.getElementById('tfSelect')?.value || 'M15';
         const stepSec = Number(d.bar_duration_sec || (tf === 'H4' ? 14400 : tf === 'H1' ? 3600 : 900));
         const vnBarTime = Number(b.time) + VN_OFFSET_SEC;
         const prev = latestVnCandles[latestVnCandles.length - 1];
@@ -2898,7 +2938,7 @@
           };
           latestVnCandles[latestVnCandles.length - 1] = updated;
         } else {
-          rolledNewBar = true;
+          rolledNewBar = (vnBarTime - prev.time) <= stepSec * 4;
           updated = {
             time: vnBarTime,
             open: Number(b.open),
@@ -3025,10 +3065,16 @@
 
       for (const id of ['sourceSelect', 'srModeSelect', 'strategySelect', 'tfSelect', 'balanceSelect', 'riskSelect']) {
         document.getElementById(id).addEventListener('change', () => {
-          lastLiveBarMeta = null;
+          if (id === 'sourceSelect' || id === 'tfSelect') {
+            lastLiveBarMeta = null;
+            activeChartSourceTfKey = '';
+            clearLines(tradeLines);
+            const clrBtn = document.getElementById('clearTradeLinesBtn');
+            if (clrBtn) clrBtn.style.display = 'none';
+            connectLiveStream();
+            mountTradingViewWidget(true);
+          }
           loadGoldChart(false);
-          mountTradingViewWidget(true);
-          if (id === 'sourceSelect' || id === 'tfSelect') connectLiveStream();
         });
       }
 

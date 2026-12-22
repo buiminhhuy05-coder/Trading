@@ -31,7 +31,7 @@ YAHOO_CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/GC=F"
 
 _LIVE_CACHE: dict[str, dict] = {}
 _LIVE_CACHE_LOCK = threading.Lock()
-CACHE_TTL_SECONDS = 4.0
+CACHE_TTL_SECONDS = 25.0
 
 TF_TO_TV_RESOLUTION = {
     "M15": "15",
@@ -77,7 +77,10 @@ def fetch_tradingview_xauusd_bars(
         ws.send(_tv_pack("create_series", [cs, "sds_1", "s1", "sds_sym_1", tv_res, int(limit), ""]))
 
         bars = []
-        for _ in range(24):
+        deadline = time.time() + max(float(timeout), 3.0)
+        for _ in range(28):
+            if time.time() > deadline:
+                break
             raw = ws.recv()
             if "~h~" in raw:
                 ws.send(raw)
@@ -258,6 +261,12 @@ def fetch_live_gold_bars(source: str = "TV_FX_IDC", timeframe: str = "M15", limi
             return df.copy(), label
         except Exception as exc:
             last_err = exc
+
+    # Nếu mạng vừa chập chờn tức thời, tạm dùng cache live cũ <= 5 phút thay vì tụt về CSV 2024-2025
+    with _LIVE_CACHE_LOCK:
+        stale = _LIVE_CACHE.get(cache_key) or _LIVE_CACHE.get(f"{src_key}|M15")
+        if stale and (time.time() - stale["ts"]) <= 300.0 and stale.get("df") is not None:
+            return stale["df"].copy(), f"{stale['label']} (Cache tạm)"
 
     raise RuntimeError(f"Không thể kết nối nguồn XAUUSD Realtime: {last_err}")
 

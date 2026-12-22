@@ -488,7 +488,7 @@ def build_gold_chart_payload(
 
     if src_requested in ("TV_FX_IDC", "TV_OANDA", "MT5", "MT5_AUTO", "LIVE", "LIVE_XAUUSD", "LIVE_247", "LIVE_GC"):
         try:
-            tail_m15, source_label = fetch_live_gold_m15(source=src_requested, limit=1200)
+            tail_m15, source_label = fetch_live_gold_m15(source=src_requested, limit=1000)
             is_live = True
         except Exception as live_err:
             m15_all = load_gold_m15_dataframe()
@@ -986,11 +986,14 @@ def execute_guarded_mt5_trailing_sync(data: dict | None = None) -> dict:
 class DashboardHandler(BaseHTTPRequestHandler):
     def _send_json(self, status_code: int, payload: dict):
         body = json.dumps(payload, default=str, ensure_ascii=False).encode("utf-8")
-        self.send_response(status_code)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(status_code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError, OSError):
+            pass
 
     def _is_authorized(self) -> bool:
         expected = config.DASHBOARD_API_TOKEN
@@ -1202,13 +1205,19 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):
+        parsed = urlparse(self.path)
+        length = int(self.headers.get("Content-Length", "0") or 0)
         if not self._is_authorized():
+            if 0 < length <= 65536:
+                try:
+                    self.rfile.read(length)
+                except OSError:
+                    pass
+            self.close_connection = True
             self._send_json(401, {"error": "Unauthorized: thiếu hoặc sai DASHBOARD_API_TOKEN"})
             return
 
-        parsed = urlparse(self.path)
-        length = int(self.headers.get("Content-Length", "0"))
-        raw_body = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+        raw_body = self.rfile.read(length).decode("utf-8") if 0 < length <= 1_048_576 else "{}"
 
         if parsed.path == "/api/gold/alert_tick":
             try:
