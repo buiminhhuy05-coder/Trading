@@ -24,6 +24,7 @@ from common.quant_formulas import is_rollover_hour_utc
 
 
 FOREX_FACTORY_WEEK_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
+TRADINGVIEW_CALENDAR_URL = "https://economic-calendar.tradingview.com/events"
 DEFAULT_BUFFER_BEFORE = timedelta(minutes=30)
 DEFAULT_BUFFER_AFTER = timedelta(minutes=45)
 CALENDAR_CACHE_PATH = os.path.join(
@@ -263,6 +264,46 @@ def _save_disk_calendar_cache(events: list[dict], fetched_epoch: float) -> None:
         pass
 
 
+def _fetch_tradingview_usd_calendar(timeout_seconds: int = 8) -> list[dict]:
+    """Nguồn dự phòng chính thức từ TradingView Economic Calendar khi Forex Factory bị HTTP 429."""
+    now = datetime.now(timezone.utc)
+    frm = (now - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    to = (now + timedelta(days=6)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    url = f"{TRADINGVIEW_CALENDAR_URL}?from={frm}&to={to}&countries=US"
+    resp = requests.get(
+        url,
+        timeout=timeout_seconds,
+        headers={
+            "Origin": "https://www.tradingview.com",
+            "Referer": "https://www.tradingview.com/",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) XAUUSD-Quant-Terminal/1.0",
+            "Accept": "application/json",
+        },
+    )
+    resp.raise_for_status()
+    payload = resp.json()
+    items = payload.get("result", []) if isinstance(payload, dict) else payload
+    if not isinstance(items, list):
+        raise ValueError("Định dạng dữ liệu lịch tin TradingView không hợp lệ")
+
+    imp_map = {"1": "High", "HIGH": "High", "0": "Medium", "MEDIUM": "Medium", "-1": "Low", "LOW": "Low"}
+    normalized: list[dict] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        raw_imp = str(item.get("importance", "0")).strip().upper()
+        impact = imp_map.get(raw_imp, "Low")
+        normalized.append(
+            {
+                "title": item.get("title", ""),
+                "country": str(item.get("currency") or "USD").upper(),
+                "impact": impact,
+                "time": item.get("date", ""),
+            }
+        )
+    return normalized
+
+
 def fetch_forex_factory_calendar_with_status(
     timeout_seconds: int = 8,
     cache_ttl_seconds: float = 1800.0,
@@ -270,7 +311,7 @@ def fetch_forex_factory_calendar_with_status(
     failure_backoff_seconds: float = 90.0,
     force_refresh: bool = False,
 ) -> tuple[list[dict], bool, str | None]:
-    """Tải lịch kinh tế tuần từ Forex Factory kèm cache TTL (tránh HTTP 429) & trạng thái kết nối `(events, ok, error_msg)`."""
+    """Tải lịch kinh tế tuần (Forex Factory -> fallback TradingView Calendar khi 429) kèm cache TTL & trạng thái kết nối."""
     now_epoch = time.time()
     with _CALENDAR_LOCK:
         _load_disk_calendar_cache_unlocked()
@@ -287,12 +328,15 @@ def fetch_forex_factory_calendar_with_status(
                 return list(cached_events), True, None
             return [], False, str(last_fail_err)
 
+    ff_err: str | None = None
+    normalized: list[dict] | None = None
+
     try:
         resp = requests.get(
             FOREX_FACTORY_WEEK_URL,
             timeout=timeout_seconds,
             headers={
-                "User-Agent": "XAUUSD-Quant-Terminal/1.0 (+https://localhost)",
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) XAUUSD-Quant-Terminal/1.0",
                 "Accept": "application/json",
             },
         )
@@ -312,25 +356,32 @@ def fetch_forex_factory_calendar_with_status(
                     "time": item.get("date", ""),
                 }
             )
-        fresh_epoch = time.time()
-        with _CALENDAR_LOCK:
-            _CALENDAR_MEM_CACHE["events"] = normalized
-            _CALENDAR_MEM_CACHE["fetched_epoch"] = fresh_epoch
-            _CALENDAR_MEM_CACHE["last_fail_epoch"] = 0.0
-            _CALENDAR_MEM_CACHE["last_fail_error"] = None
-        _save_disk_calendar_cache(normalized, fresh_epoch)
-        return list(normalized), True, None
     except Exception as exc:
-        err_epoch = time.time()
-        err_msg = str(exc)
-        with _CALENDAR_LOCK:
-            _CALENDAR_MEM_CACHE["last_fail_epoch"] = err_epoch
-            _CALENDAR_MEM_CACHE["last_fail_error"] = err_msg
-            cached_events = _CALENDAR_MEM_CACHE["events"]
-            fetched_epoch = float(_CALENDAR_MEM_CACHE["fetched_epoch"] or 0.0)
-            if isinstance(cached_events, list) and (err_epoch - fetched_epoch) < stale_fallback_seconds:
-                return list(cached_events), True, None
-        return [], False, err_msg
+        ff_err = str(exc)
+
+    if normalized is None:
+        try:
+            normalized = _fetch_tradingview_usd_calendar(timeout_seconds=timeout_seconds)
+        except Exception as tv_exc:
+            err_epoch = time.time()
+            err_msg = f"{ff_err} | TV fallback: {tv_exc}" if ff_err else str(tv_exc)
+            with _CALENDAR_LOCK:
+                _CALENDAR_MEM_CACHE["last_fail_epoch"] = err_epoch
+                _CALENDAR_MEM_CACHE["last_fail_error"] = err_msg
+                cached_events = _CALENDAR_MEM_CACHE["events"]
+                fetched_epoch = float(_CALENDAR_MEM_CACHE["fetched_epoch"] or 0.0)
+                if isinstance(cached_events, list) and (err_epoch - fetched_epoch) < stale_fallback_seconds:
+                    return list(cached_events), True, None
+            return [], False, err_msg
+
+    fresh_epoch = time.time()
+    with _CALENDAR_LOCK:
+        _CALENDAR_MEM_CACHE["events"] = normalized
+        _CALENDAR_MEM_CACHE["fetched_epoch"] = fresh_epoch
+        _CALENDAR_MEM_CACHE["last_fail_epoch"] = 0.0
+        _CALENDAR_MEM_CACHE["last_fail_error"] = None
+    _save_disk_calendar_cache(normalized, fresh_epoch)
+    return list(normalized), True, None
 
 
 def fetch_forex_factory_calendar(timeout_seconds: int = 8) -> list[dict]:

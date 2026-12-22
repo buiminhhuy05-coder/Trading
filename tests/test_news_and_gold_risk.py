@@ -141,28 +141,42 @@ def test_forex_factory_calendar_cache_avoids_429_and_fails_closed_when_cold(tmp_
 
     def _fake_get(url, timeout=8, headers=None):
         calls["n"] += 1
-        if calls["mode"] == "429":
+        if "economic-calendar.tradingview.com" in url:
+            if calls["mode"] in ("both_429",):
+                return _FakeResp(status_code=429)
+            return _FakeResp(200, {"result": [{"title": "Core PCE", "currency": "USD", "importance": 1, "date": "2026-12-23T13:30:00Z"}]})
+        if calls["mode"] in ("429", "both_429", "tv_fallback"):
             return _FakeResp(status_code=429)
         return _FakeResp(200, [{"title": "CPI", "country": "USD", "impact": "High", "date": "2026-12-18T13:30:00Z"}])
 
     monkeypatch.setattr(ng.requests, "get", _fake_get)
 
-    # 1) Cold-start gặp 429 -> Fail-Closed và backoff không gọi liên tiếp
-    calls["mode"] = "429"
+    # 1) Cold-start gặp lỗi cả 2 nguồn -> Fail-Closed và backoff không gọi liên tiếp
+    calls["mode"] = "both_429"
     ev0, ok0, err0 = ng.fetch_forex_factory_calendar_with_status(failure_backoff_seconds=90.0)
     assert ok0 is False and ev0 == [] and "429" in str(err0)
+    n_after_fail = calls["n"]
     ng.fetch_forex_factory_calendar_with_status(failure_backoff_seconds=90.0)
-    assert calls["n"] == 1
+    assert calls["n"] == n_after_fail
 
-    # 2) Khi tải thành công (force_refresh), các nhịp kế tiếp dùng lại cache -> chỉ tốn 1 request
+    # 2) Khi Forex Factory 429 nhưng TradingView Calendar sống -> fallback thành công & cache 30p
+    calls["mode"] = "tv_fallback"
+    ev_tv, ok_tv, err_tv = ng.fetch_forex_factory_calendar_with_status(force_refresh=True, cache_ttl_seconds=1800.0)
+    assert ok_tv is True and err_tv is None and len(ev_tv) == 1 and ev_tv[0]["impact"] == "High"
+    n_after_tv = calls["n"]
+    ev_tv_cached, ok_tv_cached, _ = ng.fetch_forex_factory_calendar_with_status(cache_ttl_seconds=1800.0)
+    assert ok_tv_cached is True and len(ev_tv_cached) == 1 and calls["n"] == n_after_tv
+
+    # 3) Khi FF tải thành công (force_refresh), các nhịp kế tiếp dùng lại cache -> chỉ tốn 1 request
     calls["mode"] = "ok"
     ev1, ok1, err1 = ng.fetch_forex_factory_calendar_with_status(force_refresh=True, cache_ttl_seconds=1800.0)
     assert ok1 is True and err1 is None and len(ev1) == 1
+    n_after_ff = calls["n"]
     ev2, ok2, _ = ng.fetch_forex_factory_calendar_with_status(cache_ttl_seconds=1800.0)
-    assert ok2 is True and len(ev2) == 1 and calls["n"] == 2
+    assert ok2 is True and len(ev2) == 1 and calls["n"] == n_after_ff
 
-    # 3) Nếu hết TTL mà gặp 429 -> fallback dùng cache tuần hợp lệ trong 6h; quá 6h -> Fail-Closed
-    calls["mode"] = "429"
+    # 4) Nếu hết TTL mà gặp 429 cả 2 nguồn -> fallback dùng cache tuần hợp lệ trong 6h; quá 6h -> Fail-Closed
+    calls["mode"] = "both_429"
     ev3, ok3, _ = ng.fetch_forex_factory_calendar_with_status(
         cache_ttl_seconds=0.0,
         stale_fallback_seconds=21600.0,
