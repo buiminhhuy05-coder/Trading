@@ -484,6 +484,7 @@
             <label style="cursor:pointer;"><input type="checkbox" id="indBbChk" style="padding:0; vertical-align:middle;" /> BB (20,2)</label>
             <label style="cursor:pointer;"><input type="checkbox" id="indRsiChk" checked style="padding:0; vertical-align:middle;" /> RSI (14)</label>
             <label style="cursor:pointer;"><input type="checkbox" id="showExtraLevelsChk" style="padding:0; vertical-align:middle;" /> R3/S3 &amp; Đỉnh/Đáy ngày</label>
+            <button class="primary" id="toggleCustomStudioBtn" style="padding:4px 9px; font-size:0.75rem;" title="Mở/thu gọn khung tự nhập code chỉ báo ngay trên Biểu đồ Bot AI">💻 Tự Code Chỉ Báo</button>
             <button id="clearTradeLinesBtn" style="padding:4px 8px; font-size:0.75rem; display:none;">✖ Ẩn vạch SL/TP</button>
           </div>
         </div>
@@ -494,6 +495,44 @@
           </div>
           <div id="tvWidgetContainer">
             <tv-advanced-chart symbol="FX_IDC:XAUUSD" interval="15" timezone="Asia/Ho_Chi_Minh" theme="dark" allow-symbol-change></tv-advanced-chart>
+          </div>
+        </div>
+
+        <div id="customIndicatorPanel" style="margin-top:14px; border-top:1px solid var(--border); padding-top:12px;">
+          <h2 style="margin-bottom:8px;">
+            <span>💻 Tự Code Chỉ Báo Ngay Trên Biểu Đồ Bot AI</span>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+              <select id="indPresetSelect" title="Chọn mẫu code chỉ báo dựng sẵn">
+                <option value="ema_cross" selected>Mẫu 1: EMA 9/21 Cross + Mũi tên</option>
+                <option value="donchian">Mẫu 2: Donchian Channel 20 Breakout</option>
+                <option value="atr_band">Mẫu 3: SMA 20 ± 2×ATR(14) Envelope</option>
+                <option value="rsi_ob_os">Mẫu 4: RSI(14) Quá Mua/Bán (30/70) + Cross</option>
+              </select>
+              <button class="primary" id="runCustomIndBtn">▶ Chạy Lên Biểu Đồ Bot AI</button>
+              <button id="clearCustomIndBtn">✖ Xóa khỏi Biểu Đồ</button>
+              <button id="exportPineBtn" title="Sinh và copy Pine Script v5 kèm vùng S/R R1-R2/S1-S2 để dán lên TradingView">🍍 Copy Pine v5</button>
+            </div>
+          </h2>
+          <div id="customIndStatus" class="muted" style="margin-bottom:8px;">
+            Nhập trực tiếp công thức JS hoặc cú pháp gần TradingView (<code>ta.ema(close, 9)</code>, <code>plot(...)</code>, <code>hline(...)</code>) rồi bấm <strong>▶ Chạy Lên Biểu Đồ Bot AI</strong> — tự lưu localStorage &amp; cập nhật mỗi 10s.
+          </div>
+          <div class="studio-grid">
+            <div>
+              <textarea id="customIndicatorCode" class="ind-editor" style="min-height:175px;" spellcheck="false"></textarea>
+              <pre id="customIndConsole" class="ind-console">[Console] Sẵn sàng. Nhấn "▶ Chạy Lên Biểu Đồ Bot AI" để vẽ ngay lên nến phía trên.</pre>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:8px;">
+              <div style="background:#070b14; border:1px solid var(--border); border-radius:10px; padding:10px; font-size:0.77rem; line-height:1.5;">
+                <div class="label" style="margin-bottom:4px;">Biến &amp; Hàm Hỗ Trợ Sẵn</div>
+                <div><code>open, high, low, close, volume</code> (hoặc số nhiều <code>closes...</code>, <code>hl2, hlc3, ohlc4</code>)</div>
+                <div><code>ta.sma / ta.ema / ta.rsi / ta.atr</code> (hoặc gọi thẳng <code>sma, ema, rsi, atr, stdev, highest, lowest</code>)</div>
+                <div><code>ta.crossover(a, b)</code>, <code>ta.crossunder(a, b)</code></div>
+                <div><code>plot(name, arr, color, opts)</code> hoặc <code>plot(arr, name, color)</code> (thêm <code>{ pane: 'rsi' }</code> để vẽ xuống khung RSI)</div>
+                <div><code>hline(price, label, color, dashed)</code> — Vẽ đường ngang</div>
+                <div><code>markSignal(i, 'BUY'|'SELL', text)</code> • <code>alertSignal(i, 'BUY'|'SELL', msg)</code> • <code>print(...)</code></div>
+              </div>
+              <pre id="pinePreviewBox" class="ind-console" style="display:none; max-height:150px; color:#a7f3d0;"></pre>
+            </div>
           </div>
         </div>
       </div>
@@ -610,48 +649,6 @@
     </div>
 
     <div style="margin-top: 16px;">
-      <div class="panel" id="customIndicatorPanel">
-        <h2>
-          <span>💻 Code Chỉ Báo Trên Web (Custom Indicator Studio &amp; Pine Script v5)</span>
-          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-            <select id="indPresetSelect" title="Chọn mẫu code chỉ báo dựng sẵn">
-              <option value="ema_cross" selected>Mẫu 1: EMA 9/21 Cross + Mũi tên</option>
-              <option value="donchian">Mẫu 2: Donchian Channel 20 Breakout</option>
-              <option value="atr_band">Mẫu 3: SMA 20 ± 2×ATR(14) Envelope</option>
-              <option value="rsi_ob_os">Mẫu 4: RSI(14) Quá Mua/Bán (30/70) + Cross</option>
-            </select>
-            <button class="primary" id="runCustomIndBtn">▶ Chạy Chỉ Báo</button>
-            <button id="clearCustomIndBtn">✖ Xóa khỏi Biểu Đồ</button>
-            <button id="exportPineBtn" title="Sinh và copy Pine Script v5 kèm vùng S/R R1-R2/S1-S2 để dán lên TradingView">🍍 Copy Pine Script v5</button>
-          </div>
-        </h2>
-        <div id="customIndStatus" class="muted" style="margin-bottom:10px;">
-          Chạy hoàn toàn trên trình duyệt (client-side), tự cập nhật theo nến Realtime mỗi 10s và lưu code vào localStorage.
-        </div>
-        <div class="studio-grid">
-          <div>
-            <textarea id="customIndicatorCode" class="ind-editor" spellcheck="false"></textarea>
-            <pre id="customIndConsole" class="ind-console">[Console] Sẵn sàng. Nhấn "▶ Chạy Chỉ Báo" để vẽ lên Biểu đồ Bot AI.</pre>
-          </div>
-          <div style="display:flex; flex-direction:column; gap:10px;">
-            <div style="background:#070b14; border:1px solid var(--border); border-radius:10px; padding:12px; font-size:0.79rem; line-height:1.55;">
-              <div class="label" style="margin-bottom:6px;">API Hàm Hỗ Trợ Sẵn Có</div>
-              <div><code>opens, highs, lows, closes, volumes, times</code> — Mảng giá nến hiện tại</div>
-              <div><code>sma(arr, n)</code>, <code>ema(arr, n)</code>, <code>rsi(arr, n)</code>, <code>atr(n)</code></div>
-              <div><code>stdev(arr, n)</code>, <code>highest(arr, n)</code>, <code>lowest(arr, n)</code></div>
-              <div><code>crossover(a, b)</code>, <code>crossunder(a, b)</code></div>
-              <div><code>plot(name, arr, color, opts)</code> — Vẽ đường (<code>{ pane: 'rsi', lineWidth: 2, dashed: true }</code>)</div>
-              <div><code>markSignal(i, 'BUY'|'SELL', text)</code> — Đánh dấu mũi tên lên nến</div>
-              <div><code>alertSignal(i, 'BUY'|'SELL', msg)</code> — Phát chuông/popup ở nến cuối</div>
-              <div><code>print(...)</code> — Ghi log xuống Console bên trái</div>
-            </div>
-            <pre id="pinePreviewBox" class="ind-console" style="display:none; max-height:190px; color:#a7f3d0;"></pre>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div style="margin-top: 16px;">
       <div class="panel">
         <h2>
           <span>Thống Kê Khung Giờ Biến Động Mạnh Nhất (Giờ VN UTC+7)</span>
@@ -680,6 +677,7 @@
       let latestStrategyMarkers = [];
       let customMainSeries = [];
       let customRsiSeries = [];
+      let customPriceLines = [];
       let customMarkers = [];
       let customIndicatorActive = false;
       let latestVnCandles = [];
@@ -1217,8 +1215,10 @@
       function clearCustomIndicatorLayers() {
         customMainSeries.forEach((s) => { try { chart?.removeSeries(s); } catch (_) {} });
         customRsiSeries.forEach((s) => { try { rsiChart?.removeSeries(s); } catch (_) {} });
+        customPriceLines.forEach((l) => { try { candleSeries?.removePriceLine(l); } catch (_) {} });
         customMainSeries = [];
         customRsiSeries = [];
+        customPriceLines = [];
         customMarkers = [];
         syncCombinedMarkers();
       }
@@ -1245,8 +1245,35 @@
         const closes = latestVnCandles.map((c) => c.close);
         const volumes = latestVnCandles.map((c) => Number(c.volume || 0));
         const times = latestVnCandles.map((c) => c.time);
+        const hl2 = highs.map((h, i) => (h + lows[i]) / 2);
+        const hlc3 = highs.map((h, i) => (h + lows[i] + closes[i]) / 3);
+        const ohlc4 = opens.map((o, i) => (o + highs[i] + lows[i] + closes[i]) / 4);
+        const atrFn = (n = 14) => IND_HELPERS.atr(latestVnCandles, n);
+        const ta = {
+          sma: IND_HELPERS.sma,
+          ema: IND_HELPERS.ema,
+          rsi: IND_HELPERS.rsi,
+          atr: atrFn,
+          stdev: IND_HELPERS.stdev,
+          highest: IND_HELPERS.highest,
+          lowest: IND_HELPERS.lowest,
+          crossover: IND_HELPERS.crossover,
+          crossunder: IND_HELPERS.crossunder,
+        };
 
-        const plot = (name, values, color = '#f4d35e', opts = {}) => {
+        const plot = (arg1, arg2, arg3 = '#f4d35e', arg4 = {}) => {
+          let name, values, color, opts;
+          if (Array.isArray(arg1)) {
+            values = arg1;
+            name = typeof arg2 === 'string' ? arg2 : 'Custom Line';
+            color = typeof arg3 === 'string' ? arg3 : '#f4d35e';
+            opts = (arg4 && typeof arg4 === 'object') ? arg4 : {};
+          } else {
+            name = String(arg1 || 'Custom Line');
+            values = arg2;
+            color = typeof arg3 === 'string' ? arg3 : '#f4d35e';
+            opts = (arg4 && typeof arg4 === 'object') ? arg4 : {};
+          }
           if (!Array.isArray(values)) return;
           const pane = opts.pane === 'rsi' ? 'rsi' : 'main';
           const targetChart = pane === 'rsi' ? rsiChart : chart;
@@ -1257,7 +1284,7 @@
             lineStyle: opts.dashed ? LightweightCharts.LineStyle.Dashed : LightweightCharts.LineStyle.Solid,
             lastValueVisible: true,
             priceLineVisible: false,
-            title: String(name || ''),
+            title: name,
           });
           const pts = [];
           for (let i = 0; i < Math.min(times.length, values.length); i++) {
@@ -1278,6 +1305,19 @@
           } else {
             customMainSeries.push(series);
           }
+        };
+
+        const hline = (price, title = '', color = '#f4d35e', dashed = true) => {
+          const p = Number(price);
+          if (!candleSeries || !Number.isFinite(p)) return;
+          customPriceLines.push(candleSeries.createPriceLine({
+            price: p,
+            color: String(color || '#f4d35e'),
+            lineWidth: 1,
+            lineStyle: dashed ? LightweightCharts.LineStyle.Dashed : LightweightCharts.LineStyle.Solid,
+            axisLabelVisible: true,
+            title: String(title || `${p.toFixed(2)}`),
+          }));
         };
 
         const markSignal = (idx, side, label = '') => {
@@ -1315,22 +1355,25 @@
         try {
           const fn = new Function(
             'opens', 'highs', 'lows', 'closes', 'volumes', 'times',
+            'open', 'high', 'low', 'close', 'volume', 'hl2', 'hlc3', 'ohlc4', 'ta',
             'sma', 'ema', 'rsi', 'atr', 'stdev', 'highest', 'lowest',
-            'crossover', 'crossunder', 'plot', 'markSignal', 'alertSignal', 'print',
+            'crossover', 'crossunder', 'plot', 'hline', 'markSignal', 'alertSignal', 'print',
             code
           );
           fn(
             opens, highs, lows, closes, volumes, times,
+            opens, highs, lows, closes, volumes, hl2, hlc3, ohlc4, ta,
             IND_HELPERS.sma,
             IND_HELPERS.ema,
             IND_HELPERS.rsi,
-            (n) => IND_HELPERS.atr(latestVnCandles, n),
+            atrFn,
             IND_HELPERS.stdev,
             IND_HELPERS.highest,
             IND_HELPERS.lowest,
             IND_HELPERS.crossover,
             IND_HELPERS.crossunder,
             plot,
+            hline,
             markSignal,
             alertSignal,
             print
@@ -1338,7 +1381,7 @@
           customIndicatorActive = true;
           syncCombinedMarkers();
           statusEl.className = 'positive';
-          statusEl.textContent = `✅ Đang chạy ${customMainSeries.length + customRsiSeries.length} đường chỉ báo & ${customMarkers.length} nhãn trên ${latestVnCandles.length} nến.`;
+          statusEl.textContent = `✅ Đang chạy ${customMainSeries.length + customRsiSeries.length} đường chỉ báo, ${customPriceLines.length} hline & ${customMarkers.length} nhãn trên ${latestVnCandles.length} nến.`;
           consoleEl.textContent = logs.length ? logs.join('\n') : `[OK] Đã vẽ xong lúc ${new Date().toLocaleTimeString()} (không có print log).`;
         } catch (err) {
           customIndicatorActive = false;
@@ -1912,6 +1955,16 @@
         if (tpl) {
           document.getElementById('customIndicatorCode').value = tpl;
           runCustomIndicator(false);
+        }
+      });
+      document.getElementById('toggleCustomStudioBtn').addEventListener('click', () => {
+        const panel = document.getElementById('customIndicatorPanel');
+        if (!panel) return;
+        const hidden = panel.style.display === 'none';
+        panel.style.display = hidden ? 'block' : 'none';
+        if (hidden) {
+          panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          document.getElementById('customIndicatorCode')?.focus();
         }
       });
       document.getElementById('runCustomIndBtn').addEventListener('click', () => runCustomIndicator(false));

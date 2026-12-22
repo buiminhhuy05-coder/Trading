@@ -966,6 +966,7 @@ def test_chart_indicators_causal_and_telegram_test_endpoint(monkeypatch):
         "indRsiChk",
         "rsiChartContainer",
         "customIndicatorCode",
+        "toggleCustomStudioBtn",
         "runCustomIndBtn",
         "exportPineBtn",
         "buildPineScriptV5",
