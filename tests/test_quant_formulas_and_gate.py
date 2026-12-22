@@ -1101,6 +1101,14 @@ def test_continuous_buy_sell_signal_display_sequence():
         "sortNewestFirst",
         "tradesTimeSortHdr",
         "forwardTimeSortHdr",
+        "layoutModulesBtn",
+        "srCustomizeBtn",
+        "srDrawOnChartChk",
+        "srDepthSelect",
+        "srHideWeakRoundChk",
+        "addCustomSrBtn",
+        "renderSrTable",
+        "applyUiModulePrefs",
     ):
         assert token in html
     assert re.search(r"<h[3-6]\b", html, flags=re.IGNORECASE) is None

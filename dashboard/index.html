@@ -629,6 +629,70 @@
         pointer-events: auto;
       }
 
+      .main-layout.no-rail {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .modules-drawer {
+        display: none;
+        flex-wrap: wrap;
+        gap: 8px 12px;
+        align-items: center;
+        padding-top: 10px;
+        border-top: 1px solid var(--border);
+        font-size: 0.78rem;
+      }
+
+      .modules-drawer.open {
+        display: flex;
+      }
+
+      .mod-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        cursor: pointer;
+        color: var(--text);
+        white-space: nowrap;
+      }
+
+      .sr-controls {
+        display: none;
+        flex-direction: column;
+        gap: 8px;
+        padding: 8px 0 10px;
+        margin-bottom: 8px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .sr-controls.open {
+        display: flex;
+      }
+
+      .sr-filter-row, .sr-custom-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        font-size: 0.78rem;
+      }
+
+      .sr-table {
+        width: 100%;
+        table-layout: fixed;
+        border-collapse: collapse;
+      }
+
+      .sr-src-sub {
+        display: block;
+        margin-top: 2px;
+        color: var(--muted);
+        font-size: 0.76rem;
+        line-height: 1.35;
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+
       @media (max-width: 1339px) {
         .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
       }
@@ -641,8 +705,7 @@
       @media (max-width: 899px) {
         .app-shell { padding: 10px 12px 18px; }
         .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        .studio-grid { grid-template-columns: minmax(0, 1fr); }
-        th, td { padding: 5px 4px; font-size: 0.72rem; }
+        th, td { padding: 6px 4px; font-size: 0.76rem; }
       }
     </style>
   </head>
@@ -666,9 +729,20 @@
           <div class="status-strip">
             <span id="telegramCfgBadge" class="badge" style="background:rgba(139,155,180,0.12); color:var(--muted); border-color:var(--border);">TG: --</span>
             <button id="notifyBellBtn" title="Bật/tắt âm thanh chuông và thông báo trình duyệt">Thông báo Web: TẮT</button>
+            <button id="layoutModulesBtn" title="Tùy chỉnh bật/tắt các khối chức năng trên trang web">Tùy chỉnh</button>
             <button class="live-on" id="autoPollBtn">Realtime 0.5s: BẬT</button>
             <div id="liveBadge" class="badge">LIVE 0.5s</div>
           </div>
+        </div>
+
+        <div id="layoutModulesDrawer" class="modules-drawer">
+          <span class="muted" style="font-weight:600;">Hiển thị khối:</span>
+          <label class="mod-toggle"><input type="checkbox" id="modKpiChk" checked /> Thanh 6 KPI</label>
+          <label class="mod-toggle"><input type="checkbox" id="modStudioChk" checked /> Studio Code Chỉ Báo</label>
+          <label class="mod-toggle"><input type="checkbox" id="modSrChk" checked /> Bản Đồ Cản S/R</label>
+          <label class="mod-toggle"><input type="checkbox" id="modBriefingChk" checked /> Bản Tin &amp; Lệnh MT5</label>
+          <label class="mod-toggle"><input type="checkbox" id="modOpsChk" checked /> Bảng Chiến Lược / Forward / 24h</label>
+          <button id="resetLayoutModulesBtn" style="padding:4px 9px;">Khôi phục mặc định</button>
         </div>
 
         <div class="param-strip">
@@ -730,7 +804,7 @@
         </div>
       </header>
 
-      <div class="grid">
+      <div class="grid" id="kpiStripPanel">
         <div class="card">
           <span class="label">Giá XAUUSD / ATR Ngày</span>
           <div id="goldPriceValue" class="value blue">--</div>
@@ -763,7 +837,7 @@
         </div>
       </div>
 
-      <div class="main-layout">
+      <div class="main-layout" id="mainTerminalLayout">
         <div class="panel chart-panel">
           <h2>
             <span>Biểu Đồ XAUUSD &amp; Chỉ Báo Tự Code</span>
@@ -834,21 +908,47 @@
           </div>
         </div>
 
-        <aside class="right-rail">
-          <div class="panel">
+        <aside class="right-rail" id="rightTerminalRail">
+          <div class="panel" id="srPanelCard">
             <h2>
               <span id="srPanelTitle">Bản Đồ Cản Trong Ngày</span>
-              <span id="asOfTime" class="muted">--</span>
+              <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                <span id="asOfTime" class="muted" style="white-space:nowrap;">--</span>
+                <label class="mod-toggle" style="font-size:0.78rem;" title="Bật hoặc tắt toàn bộ đường S/R trên Biểu đồ Bot AI">
+                  <input type="checkbox" id="srDrawOnChartChk" checked /> Vẽ chart
+                </label>
+                <button id="srCustomizeBtn" style="padding:4px 8px;">Tùy chỉnh</button>
+              </div>
             </h2>
+            <div id="srCustomDrawer" class="sr-controls">
+              <div class="sr-filter-row">
+                <label for="srDepthSelect" class="muted">Số mức:</label>
+                <select id="srDepthSelect" style="padding:4px 7px;">
+                  <option value="2">2 mức (R1-2 / S1-2)</option>
+                  <option value="3" selected>3 mức</option>
+                  <option value="5">5 mức (Tất cả)</option>
+                </select>
+                <label class="mod-toggle" title="Ẩn các mốc số tròn $10 yếu chỉ có ROUND và <= 2 điểm">
+                  <input type="checkbox" id="srHideWeakRoundChk" checked /> Ẩn mốc tròn yếu
+                </label>
+              </div>
+              <div class="sr-custom-row">
+                <input id="customSrPriceInput" type="number" step="0.1" placeholder="Giá ($)..." style="width:92px; padding:5px 7px;" />
+                <select id="customSrRoleSelect" style="padding:5px 7px;">
+                  <option value="R">Kháng cự (R)</option>
+                  <option value="S">Hỗ trợ (S)</option>
+                </select>
+                <input id="customSrLabelInput" type="text" placeholder="Nhãn cản tay..." style="flex:1; min-width:85px; padding:5px 7px;" />
+                <button class="primary" id="addCustomSrBtn" style="padding:5px 9px;">+ Thêm</button>
+              </div>
+            </div>
             <div class="table-wrap">
-              <table>
+              <table class="sr-table">
                 <thead>
                   <tr>
-                    <th>Mức</th>
-                    <th>Vùng giá ($)</th>
-                    <th>Cách giá</th>
-                    <th>Điểm</th>
-                    <th>Nguồn</th>
+                    <th style="width:76px;">Mức</th>
+                    <th>Vùng giá &amp; Nguồn</th>
+                    <th style="width:78px; text-align:right;">Cách / Điểm</th>
                   </tr>
                 </thead>
                 <tbody id="srTableBody"></tbody>
@@ -856,7 +956,7 @@
             </div>
           </div>
 
-          <div class="panel">
+          <div class="panel" id="briefingPanelCard">
             <h2>
               <span>Bản Tin Quant &amp; MT5 Demo</span>
               <div style="display:flex; gap:5px; flex-wrap:wrap;">
@@ -884,7 +984,7 @@
         </aside>
       </div>
 
-      <div class="panel">
+      <div class="panel" id="opsPanelCard">
         <h2>
           <div class="tab-bar" id="opsTabBar">
             <button class="ops-tab-btn active" data-ops="signals">Tín Hiệu Chiến Lược</button>
@@ -1179,45 +1279,173 @@
         list.length = 0;
       }
 
+      function loadSrPrefs() {
+        try {
+          const raw = JSON.parse(localStorage.getItem('xau_sr_prefs') || '{}');
+          return {
+            drawOnChart: raw.drawOnChart !== false,
+            depth: [2, 3, 5].includes(Number(raw.depth)) ? Number(raw.depth) : 3,
+            hideWeakRound: raw.hideWeakRound !== false,
+            hiddenTags: Array.isArray(raw.hiddenTags) ? raw.hiddenTags : [],
+            customLevels: Array.isArray(raw.customLevels) ? raw.customLevels : [],
+          };
+        } catch (_) {
+          return { drawOnChart: true, depth: 3, hideWeakRound: true, hiddenTags: [], customLevels: [] };
+        }
+      }
+
+      let srPrefs = loadSrPrefs();
+      function saveSrPrefs() {
+        localStorage.setItem('xau_sr_prefs', JSON.stringify(srPrefs));
+      }
+
+      const SR_SOURCE_NAMES = {
+        PDH: 'Đỉnh Hôm Qua',
+        PDL: 'Đáy Hôm Qua',
+        TDH: 'Đỉnh Ngày',
+        TDL: 'Đáy Ngày',
+        ASH: 'Phiên Á Cao',
+        ASL: 'Phiên Á Thấp',
+        LNH: 'Âu Cao',
+        LNL: 'Âu Thấp',
+        ROUND: 'Mốc $10',
+        PIVOT_PP: 'Pivot PP',
+        PIVOT_R1: 'Pivot R1',
+        PIVOT_S1: 'Pivot S1',
+        swing_high_15m: 'Swing M15',
+        swing_low_15m: 'Swing M15',
+        swing_high_1h: 'Swing H1',
+        swing_low_1h: 'Swing H1',
+        swing_high_4h: 'Swing H4',
+        swing_low_4h: 'Swing H4',
+      };
+
+      function formatSrSources(sources) {
+        const mapped = [];
+        for (const s of (sources || [])) {
+          const label = SR_SOURCE_NAMES[s] || String(s).replace(/_/g, ' ');
+          if (!mapped.includes(label)) mapped.push(label);
+        }
+        return mapped.join(' • ');
+      }
+
+      function buildDisplaySrZones(srMap) {
+        if (!srMap) return [];
+        const filterWeak = (list) => (list || []).filter((z) => {
+          if (!srPrefs.hideWeakRound) return true;
+          const srcs = z.sources || [];
+          const onlyRound = srcs.length === 1 && srcs[0] === 'ROUND';
+          return !(onlyRound && Number(z.score || 0) <= 2.0);
+        });
+        const depth = Math.max(2, Number(srPrefs.depth || 3));
+        const res = filterWeak(srMap.resistance).slice(0, depth).map((z, i) => ({ ...z, tag: `R${i + 1}`, role: 'R' })).reverse();
+        const test = (srMap.testing || []).slice(0, 1).map((z) => ({ ...z, tag: 'TEST', role: 'T' }));
+        const sup = filterWeak(srMap.support).slice(0, depth).map((z, i) => ({ ...z, tag: `S${i + 1}`, role: 'S' }));
+        const spot = Number(srMap.price || 0);
+        const custom = (srPrefs.customLevels || []).map((c, idx) => ({
+          id: c.id,
+          tag: c.role === 'S' ? `CS${idx + 1}` : `CR${idx + 1}`,
+          role: c.role === 'S' ? 'S' : 'R',
+          low: Number(c.price),
+          high: Number(c.price),
+          mid: Number(c.price),
+          distance: spot ? Number(c.price) - spot : 0,
+          score: 10.0,
+          sources: [c.label || 'Tự thêm'],
+          isCustom: true,
+        }));
+        return [...custom, ...res, ...test, ...sup];
+      }
+
+      function renderSrTable(srMap) {
+        const srBody = document.getElementById('srTableBody');
+        if (!srBody || !srMap) return;
+        srBody.innerHTML = '';
+        const zones = buildDisplaySrZones(srMap);
+        if (!zones.length) {
+          srBody.innerHTML = '<tr><td colspan="3" class="muted">Không có vùng cản phù hợp bộ lọc hiện tại (thử tắt "Ẩn mốc tròn yếu").</td></tr>';
+          return;
+        }
+        for (const z of zones) {
+          const tr = document.createElement('tr');
+          tr.className = 'clickable-row';
+          const pillClass = z.role === 'R' ? 'pill-r' : z.role === 'S' ? 'pill-s' : 'pill-t';
+          const distVal = Number(z.distance ?? 0);
+          const distText = `${distVal >= 0 ? '+' : ''}${distVal.toFixed(1)}$`;
+          const isVisible = !srPrefs.hiddenTags.includes(z.tag);
+          const rangeText = Math.abs(z.high - z.low) < 0.05 ? `${z.mid.toFixed(2)}` : `${z.low.toFixed(2)} – ${z.high.toFixed(2)}`;
+          const srcTxt = `${escapeHtml(formatSrSources(z.sources))}${z.flipped ? ' • Đảo vai trò' : ''}`;
+          const delBtn = z.isCustom ? `<button type="button" class="sr-del-btn" data-cid="${escapeHtml(z.id)}" title="Xóa cản tự thêm" style="padding:1px 6px; margin-left:4px; font-size:0.78rem;">×</button>` : '';
+          tr.style.opacity = isVisible ? '1' : '0.48';
+          tr.innerHTML = `
+            <td>
+              <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer;">
+                <input type="checkbox" class="sr-zone-chk" data-tag="${escapeHtml(z.tag)}" ${isVisible ? 'checked' : ''} title="Bật/tắt vạch ${escapeHtml(z.tag)} trên biểu đồ" />
+                <span class="pill ${pillClass}">${escapeHtml(z.tag)}</span>
+              </label>
+            </td>
+            <td>
+              <strong style="white-space:nowrap;">${rangeText}</strong>${delBtn}
+              <span class="sr-src-sub">${srcTxt}</span>
+            </td>
+            <td style="text-align:right; white-space:nowrap;">
+              <div class="${distVal >= 0 ? 'negative' : 'positive'}" style="font-weight:600;">${distText}</div>
+              <div class="muted">${z.isCustom ? 'Tùy chỉnh' : `${Number(z.score).toFixed(1)} đ`}</div>
+            </td>
+          `;
+          tr.querySelector('.sr-zone-chk')?.addEventListener('change', (ev) => {
+            ev.stopPropagation();
+            const tag = ev.currentTarget.getAttribute('data-tag');
+            if (ev.currentTarget.checked) {
+              srPrefs.hiddenTags = srPrefs.hiddenTags.filter((x) => x !== tag);
+            } else if (!srPrefs.hiddenTags.includes(tag)) {
+              srPrefs.hiddenTags.push(tag);
+            }
+            saveSrPrefs();
+            renderSrTable(latestChartData?.sr_map);
+            drawSRZones(latestChartData?.sr_map);
+          });
+          tr.querySelector('.sr-del-btn')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            const cid = ev.currentTarget.getAttribute('data-cid');
+            srPrefs.customLevels = srPrefs.customLevels.filter((c) => c.id !== cid);
+            saveSrPrefs();
+            renderSrTable(latestChartData?.sr_map);
+            drawSRZones(latestChartData?.sr_map);
+          });
+          tr.addEventListener('click', (ev) => {
+            if (ev.target.tagName === 'INPUT' || ev.target.tagName === 'BUTTON') return;
+            document.getElementById('selectedTradeLabel').textContent =
+              `Vùng ${z.tag}: $${rangeText} (${distText} từ giá Spot) — ${formatSrSources(z.sources)}`;
+          });
+          srBody.appendChild(tr);
+        }
+      }
+
       function drawSRZones(srMap) {
         clearLines(priceLines);
-        const res = srMap.resistance || [];
-        const sup = srMap.support || [];
-        const test = srMap.testing || [];
+        if (!srMap || !srPrefs.drawOnChart) return;
         const showExtra = document.getElementById('showExtraLevelsChk')?.checked ?? false;
-        const maxCount = showExtra ? 3 : 2;
+        const zones = buildDisplaySrZones(srMap);
 
-        res.slice(0, maxCount).forEach((z, idx) => {
+        zones.forEach((z) => {
+          if (srPrefs.hiddenTags.includes(z.tag)) return;
+          const isRes = z.role === 'R';
+          const isTest = z.role === 'T';
+          const color = z.isCustom
+            ? (isRes ? '#f97316' : '#22d3ee')
+            : isTest
+              ? '#f59e0b'
+              : isRes
+                ? (z.tag === 'R1' ? '#ef4444' : 'rgba(239, 68, 68, 0.58)')
+                : (z.tag === 'S1' ? '#10b981' : 'rgba(16, 185, 129, 0.58)');
           priceLines.push(candleSeries.createPriceLine({
             price: z.mid,
-            color: idx === 0 ? '#ff5d73' : 'rgba(255, 93, 115, 0.6)',
-            lineWidth: idx === 0 ? 2 : 1,
-            lineStyle: idx === 0 ? LightweightCharts.LineStyle.Solid : LightweightCharts.LineStyle.Dashed,
+            color,
+            lineWidth: (z.tag === 'R1' || z.tag === 'S1' || z.isCustom) ? 2 : 1,
+            lineStyle: (z.tag === 'R1' || z.tag === 'S1') ? LightweightCharts.LineStyle.Solid : isTest ? LightweightCharts.LineStyle.Dotted : LightweightCharts.LineStyle.Dashed,
             axisLabelVisible: true,
-            title: `R${idx + 1}`,
-          }));
-        });
-
-        if (test.length > 0) {
-          const z = test[0];
-          priceLines.push(candleSeries.createPriceLine({
-            price: z.mid,
-            color: '#f4d35e',
-            lineWidth: 1,
-            lineStyle: LightweightCharts.LineStyle.Dotted,
-            axisLabelVisible: true,
-            title: 'VÙNG TEST',
-          }));
-        }
-
-        sup.slice(0, maxCount).forEach((z, idx) => {
-          priceLines.push(candleSeries.createPriceLine({
-            price: z.mid,
-            color: idx === 0 ? '#3ddc97' : 'rgba(61, 220, 151, 0.6)',
-            lineWidth: idx === 0 ? 2 : 1,
-            lineStyle: idx === 0 ? LightweightCharts.LineStyle.Solid : LightweightCharts.LineStyle.Dashed,
-            axisLabelVisible: true,
-            title: `S${idx + 1}`,
+            title: z.tag,
           }));
         });
 
@@ -1227,7 +1455,7 @@
             if (refs[key]) {
               priceLines.push(candleSeries.createPriceLine({
                 price: refs[key],
-                color: 'rgba(244, 211, 94, 0.45)',
+                color: 'rgba(245, 158, 11, 0.5)',
                 lineWidth: 1,
                 lineStyle: LightweightCharts.LineStyle.SparseDotted,
                 axisLabelVisible: true,
@@ -2242,28 +2470,7 @@
             }
           }
 
-          // Populate S/R table
-          const srBody = document.getElementById('srTableBody');
-          srBody.innerHTML = '';
-          const allZones = [
-            ...(data.sr_map.resistance || []).slice().reverse().map((z, i, a) => ({ ...z, tag: `R${a.length - i}` })),
-            ...(data.sr_map.testing || []).map((z) => ({ ...z, tag: 'TEST' })),
-            ...(data.sr_map.support || []).map((z, i) => ({ ...z, tag: `S${i + 1}` })),
-          ];
-          for (const z of allZones) {
-            const tr = document.createElement('tr');
-            const pillClass = z.role === 'R' ? 'pill-r' : z.role === 'S' ? 'pill-s' : 'pill-t';
-            const distVal = Number(z.distance ?? 0);
-            const distText = `${distVal >= 0 ? '+' : ''}${distVal.toFixed(1)}$`;
-            tr.innerHTML = `
-              <td><span class="pill ${pillClass}">${z.tag}</span></td>
-              <td style="white-space:nowrap;"><strong>${z.low.toFixed(2)} – ${z.high.toFixed(2)}</strong></td>
-              <td class="${distVal >= 0 ? 'negative' : 'positive'}">${distText}</td>
-              <td>${z.score.toFixed(1)}</td>
-              <td class="muted">${z.sources.join(', ')}${z.flipped ? ' [Đảo]' : ''}</td>
-            `;
-            srBody.appendChild(tr);
-          }
+          renderSrTable(data.sr_map);
 
           // Populate Trades table
           if (testSignalLoopEnabled) {
@@ -2794,6 +3001,106 @@
           btn.disabled = false;
         }
       });
+
+      function loadUiModulePrefs() {
+        try {
+          const raw = JSON.parse(localStorage.getItem('xau_ui_modules') || '{}');
+          return {
+            kpi: raw.kpi !== false,
+            studio: raw.studio !== false,
+            sr: raw.sr !== false,
+            briefing: raw.briefing !== false,
+            ops: raw.ops !== false,
+          };
+        } catch (_) {
+          return { kpi: true, studio: true, sr: true, briefing: true, ops: true };
+        }
+      }
+
+      let uiModulePrefs = loadUiModulePrefs();
+      function applyUiModulePrefs() {
+        localStorage.setItem('xau_ui_modules', JSON.stringify(uiModulePrefs));
+        const setDisp = (id, show, disp = 'block') => {
+          const el = document.getElementById(id);
+          if (el) el.style.display = show ? disp : 'none';
+        };
+        setDisp('kpiStripPanel', uiModulePrefs.kpi, 'grid');
+        setDisp('customIndicatorPanel', uiModulePrefs.studio, 'block');
+        setDisp('srPanelCard', uiModulePrefs.sr, 'block');
+        setDisp('briefingPanelCard', uiModulePrefs.briefing, 'block');
+        setDisp('opsPanelCard', uiModulePrefs.ops, 'block');
+
+        const railVisible = uiModulePrefs.sr || uiModulePrefs.briefing;
+        const rail = document.getElementById('rightTerminalRail');
+        const mainLayout = document.getElementById('mainTerminalLayout');
+        if (rail) rail.style.display = railVisible ? 'flex' : 'none';
+        if (mainLayout) mainLayout.classList.toggle('no-rail', !railVisible);
+
+        const syncChk = (id, val) => { const c = document.getElementById(id); if (c) c.checked = val; };
+        syncChk('modKpiChk', uiModulePrefs.kpi);
+        syncChk('modStudioChk', uiModulePrefs.studio);
+        syncChk('modSrChk', uiModulePrefs.sr);
+        syncChk('modBriefingChk', uiModulePrefs.briefing);
+        syncChk('modOpsChk', uiModulePrefs.ops);
+      }
+
+      document.getElementById('layoutModulesBtn')?.addEventListener('click', () => {
+        document.getElementById('layoutModulesDrawer')?.classList.toggle('open');
+      });
+      for (const [id, key] of [
+        ['modKpiChk', 'kpi'],
+        ['modStudioChk', 'studio'],
+        ['modSrChk', 'sr'],
+        ['modBriefingChk', 'briefing'],
+        ['modOpsChk', 'ops'],
+      ]) {
+        document.getElementById(id)?.addEventListener('change', (e) => {
+          uiModulePrefs[key] = e.currentTarget.checked;
+          applyUiModulePrefs();
+        });
+      }
+      document.getElementById('resetLayoutModulesBtn')?.addEventListener('click', () => {
+        uiModulePrefs = { kpi: true, studio: true, sr: true, briefing: true, ops: true };
+        applyUiModulePrefs();
+      });
+
+      document.getElementById('srCustomizeBtn')?.addEventListener('click', () => {
+        document.getElementById('srCustomDrawer')?.classList.toggle('open');
+      });
+      document.getElementById('srDrawOnChartChk')?.addEventListener('change', (e) => {
+        srPrefs.drawOnChart = e.currentTarget.checked;
+        saveSrPrefs();
+        drawSRZones(latestChartData?.sr_map);
+      });
+      document.getElementById('srDepthSelect')?.addEventListener('change', (e) => {
+        srPrefs.depth = Number(e.currentTarget.value || 3);
+        saveSrPrefs();
+        renderSrTable(latestChartData?.sr_map);
+        drawSRZones(latestChartData?.sr_map);
+      });
+      document.getElementById('srHideWeakRoundChk')?.addEventListener('change', (e) => {
+        srPrefs.hideWeakRound = e.currentTarget.checked;
+        saveSrPrefs();
+        renderSrTable(latestChartData?.sr_map);
+        drawSRZones(latestChartData?.sr_map);
+      });
+      document.getElementById('addCustomSrBtn')?.addEventListener('click', () => {
+        const price = Number(document.getElementById('customSrPriceInput')?.value || 0);
+        if (!Number.isFinite(price) || price <= 0) return;
+        const role = document.getElementById('customSrRoleSelect')?.value === 'S' ? 'S' : 'R';
+        const label = (document.getElementById('customSrLabelInput')?.value || '').trim() || (role === 'R' ? 'Kháng cự tay' : 'Hỗ trợ tay');
+        srPrefs.customLevels.push({ id: `csr_${Date.now()}`, price: +price.toFixed(2), role, label });
+        saveSrPrefs();
+        document.getElementById('customSrPriceInput').value = '';
+        document.getElementById('customSrLabelInput').value = '';
+        renderSrTable(latestChartData?.sr_map);
+        drawSRZones(latestChartData?.sr_map);
+      });
+
+      if (document.getElementById('srDrawOnChartChk')) document.getElementById('srDrawOnChartChk').checked = srPrefs.drawOnChart;
+      if (document.getElementById('srDepthSelect')) document.getElementById('srDepthSelect').value = String(srPrefs.depth);
+      if (document.getElementById('srHideWeakRoundChk')) document.getElementById('srHideWeakRoundChk').checked = srPrefs.hideWeakRound;
+      applyUiModulePrefs();
 
       const savedEma = localStorage.getItem('xau_ind_ema');
       const savedBb = localStorage.getItem('xau_ind_bb');
