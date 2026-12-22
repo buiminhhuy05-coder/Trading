@@ -56,7 +56,12 @@ from feature_engine.trend_pullback_strategy import (
 from risk_engine.execution_gate import GoldExecutionGate, GoldTradeJournal
 from risk_engine.risk_limits import RiskLimits
 from scripts.alert_forward_worker import ForwardPaperTracker, run_forward_tick
-from scripts.telegram_notifier import build_gold_briefing, is_telegram_configured, send_telegram_message
+from scripts.telegram_notifier import (
+    build_gold_briefing,
+    is_telegram_configured,
+    save_telegram_credentials_to_env,
+    send_telegram_message,
+)
 
 ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 DASHBOARD_DIR = os.path.join(ROOT_DIR, "dashboard")
@@ -1264,6 +1269,36 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         "ml_forward_stats": compute_ml_forward_stats(),
                     },
                 )
+                return
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
+        if parsed.path == "/api/gold/telegram/config":
+            try:
+                data = json.loads(raw_body or "{}")
+                bot_token = str(data.get("bot_token", "")).strip()
+                chat_id = str(data.get("chat_id", "")).strip()
+                saved = save_telegram_credentials_to_env(bot_token=bot_token, chat_id=chat_id)
+                ping_res = {"sent": False, "skipped": True}
+                if bool(data.get("send_test", True)):
+                    ping_res = send_telegram_message(
+                        "🔔 Kết nối XAUUSD Quant Terminal Telegram thành công!\n"
+                        f"• Chat ID: {saved['chat_id']}\n"
+                        "• Hệ thống sẵn sàng gửi cảnh báo tín hiệu & kiểm tra lệnh."
+                    )
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        **saved,
+                        "test_sent": bool(ping_res.get("sent")),
+                        "test_reason": ping_res.get("reason"),
+                    },
+                )
+                return
+            except ValueError as exc:
+                self._send_json(400, {"ok": False, "error": str(exc)})
                 return
             except Exception as exc:
                 self._send_json(500, {"ok": False, "error": str(exc)})

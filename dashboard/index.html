@@ -1129,8 +1129,18 @@
             <span id="notifyPermBadge" class="muted">Trình duyệt: --</span>
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
               <button id="testWebNotifyBtn">Thử Chuông &amp; Popup</button>
+              <button id="toggleTgConfigBtn" title="Cấu hình TELEGRAM_BOT_TOKEN & Chat ID cho máy đang chạy">Cài Bot Telegram</button>
               <button id="testTelegramBtn" title="Gửi tin nhắn Ping Test Telegram + trạng thái hiện tại">Test Telegram</button>
               <button class="primary" id="sendTelegramBtn" title="Gửi báo cáo tín hiệu & mức cản hiện tại sang Telegram">Gửi Báo Cáo TG</button>
+            </div>
+          </div>
+          <div id="notifyTgStatus" class="ml-reason-banner" style="display:none; margin-bottom:8px;"></div>
+          <div id="tgSetupBox" class="ml-reason-banner" style="display:none; margin-bottom:10px;">
+            <div style="font-weight:600; margin-bottom:6px;">Kết Nối Telegram Bot Cho Server Hiện Tại (tự lưu vào .env)</div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <input id="tgBotTokenInput" type="password" placeholder="Bot Token từ @BotFather (vd: 712345:AAH...)" style="flex:1; min-width:220px;" autocomplete="off" />
+              <input id="tgChatIdInput" type="text" placeholder="Chat ID (để trống nếu đã bấm /start bot)" style="width:230px;" />
+              <button class="primary" id="saveTgConfigBtn">Lưu &amp; Test Gửi</button>
             </div>
           </div>
           <div id="notifyFeedEmpty" class="muted" style="margin-bottom:8px;">
@@ -2855,6 +2865,7 @@
           tradingEl.textContent = data.trading_enabled ? 'LIVE ENABLED' : 'XAUUSD PAPER';
           tradingEl.className = 'value ' + (data.trading_enabled ? 'neutral' : 'positive');
           const tgBadge = document.getElementById('telegramCfgBadge');
+          const setupBox = document.getElementById('tgSetupBox');
           if (tgBadge) {
             if (data.telegram_configured) {
               tgBadge.textContent = 'TG: SẴN SÀNG';
@@ -2866,6 +2877,9 @@
               tgBadge.style.background = 'rgba(245, 158, 11, 0.14)';
               tgBadge.style.color = '#fbbf24';
               tgBadge.style.borderColor = 'rgba(245, 158, 11, 0.35)';
+              if (setupBox && setupBox.style.display === 'none' && !setupBox.dataset.userClosed) {
+                setupBox.style.display = 'block';
+              }
             }
           }
           const mt5Sub = document.getElementById('mt5StatusSub');
@@ -3192,52 +3206,126 @@
         }
       });
 
+      function setTgUiStatus(msg, toneClass = 'muted') {
+        const sigEl = document.getElementById('telegramStatus');
+        if (sigEl) {
+          sigEl.className = toneClass;
+          sigEl.textContent = msg;
+        }
+        const nEl = document.getElementById('notifyTgStatus');
+        if (nEl) {
+          nEl.style.display = msg ? 'block' : 'none';
+          nEl.className = 'ml-reason-banner ' + toneClass;
+          nEl.textContent = msg;
+        }
+      }
+
+      document.getElementById('toggleTgConfigBtn')?.addEventListener('click', () => {
+        const box = document.getElementById('tgSetupBox');
+        if (!box) return;
+        const willOpen = box.style.display === 'none';
+        box.style.display = willOpen ? 'block' : 'none';
+        if (!willOpen) box.dataset.userClosed = '1';
+      });
+
+      document.getElementById('saveTgConfigBtn')?.addEventListener('click', async () => {
+        const btn = document.getElementById('saveTgConfigBtn');
+        const botToken = document.getElementById('tgBotTokenInput')?.value.trim() || '';
+        const chatId = document.getElementById('tgChatIdInput')?.value.trim() || '';
+        if (!botToken) {
+          setTgUiStatus('Vui lòng nhập Bot Token lấy từ @BotFather trước khi lưu.', 'negative');
+          return;
+        }
+        if (btn) btn.disabled = true;
+        setTgUiStatus('Đang lưu cấu hình vào .env và gửi tin nhắn Test Telegram...', 'neutral');
+        try {
+          const res = await postJsonWithOptionalToken(
+            '/api/gold/telegram/config',
+            { bot_token: botToken, chat_id: chatId, send_test: true },
+            'Server đang bật DASHBOARD_API_TOKEN. Nhập token để lưu cấu hình Telegram:'
+          );
+          const out = await res.json();
+          if (!res.ok || !out.ok) {
+            throw new Error(out.error || out.reason || `HTTP ${res.status}`);
+          }
+          await loadStatus();
+          const okMsg = out.test_sent
+            ? `Đã lưu Chat ID ${out.chat_id} (${out.token_masked}) và gửi Test Telegram thành công!`
+            : `Đã lưu Chat ID ${out.chat_id}, nhưng gửi thử báo lỗi: ${out.test_reason || 'Không rõ'}`;
+          setTgUiStatus(okMsg, out.test_sent ? 'positive' : 'negative');
+          if (out.test_sent) {
+            const box = document.getElementById('tgSetupBox');
+            if (box) box.style.display = 'none';
+            const tokInp = document.getElementById('tgBotTokenInput');
+            if (tokInp) tokInp.value = '';
+          }
+          emitWebAlert({
+            title: out.test_sent ? 'Kết Nối Telegram Thành Công' : 'Lưu Telegram (Lỗi Gửi Thử)',
+            body: okMsg,
+            kind: out.test_sent ? 'INFO' : 'WARN',
+            tone: out.test_sent ? 'positive' : 'negative',
+            badge: 'TG CFG',
+          });
+          renderNotificationCenter(latestChartData?.forward_summary);
+        } catch (err) {
+          setTgUiStatus('Không lưu được cấu hình Telegram: ' + err.message, 'negative');
+        } finally {
+          if (btn) btn.disabled = false;
+        }
+      });
+
       document.getElementById('sendTelegramBtn').addEventListener('click', async () => {
-        const statusEl = document.getElementById('telegramStatus');
-        if (statusEl) statusEl.textContent = 'Đang gửi tới Telegram...';
+        setTgUiStatus('Đang gửi tới Telegram...', 'neutral');
         try {
           const fallbackText = `XAUUSD $${Number(latestChartData?.sr_map?.price || 0).toFixed(2)} | ML: ${latestChartData?.ml_forecast?.ml_signal_action || 'WAIT'}`;
           const text = latestBriefingPlans?.text || fallbackText;
           const res = await postJsonWithOptionalToken('/api/gold/telegram', { text });
           const out = await res.json();
-          if (statusEl) {
-            statusEl.textContent = out.sent
-              ? 'Đã gửi báo cáo tới Telegram thành công!'
-              : out.reason;
+          const msg = out.sent
+            ? 'Đã gửi báo cáo tới Telegram thành công!'
+            : (out.reason || out.error || `HTTP ${res.status}`);
+          setTgUiStatus(msg, out.sent ? 'positive' : 'negative');
+          if (!out.sent && out.reason && out.reason.includes('Chưa cấu hình')) {
+            const box = document.getElementById('tgSetupBox');
+            if (box) box.style.display = 'block';
           }
           emitWebAlert({
             title: out.sent ? 'Đã gửi Telegram' : 'Telegram chưa gửi được',
-            body: out.sent ? 'Đã chuyển báo cáo phân tích & mức cản sang Telegram.' : (out.reason || ''),
+            body: msg,
             kind: out.sent ? 'INFO' : 'WARN',
-            tone: out.sent ? 'positive' : 'neutral',
+            tone: out.sent ? 'positive' : 'negative',
             badge: 'TG SEND',
           });
           renderNotificationCenter(latestChartData?.forward_summary);
         } catch (e) {
-          if (statusEl) statusEl.textContent = 'Lỗi kết nối Telegram: ' + e.message;
+          setTgUiStatus('Lỗi kết nối Telegram: ' + e.message, 'negative');
         }
       });
 
       document.getElementById('testTelegramBtn').addEventListener('click', async () => {
-        const statusEl = document.getElementById('telegramStatus');
-        statusEl.textContent = 'Đang gửi tin nhắn Ping Test tới Telegram...';
+        setTgUiStatus('Đang gửi tin nhắn Ping Test tới Telegram...', 'neutral');
         try {
           const source = document.getElementById('sourceSelect').value || 'TV_FX_IDC';
           const res = await postJsonWithOptionalToken('/api/gold/telegram/test', { source });
           const out = await res.json();
-          statusEl.textContent = out.sent
-            ? '✅ Đã gửi Telegram Test thành công! Kiểm tra điện thoại.'
-            : `⚠️ ${out.reason}`;
+          const msg = out.sent
+            ? 'Đã gửi Telegram Test thành công! Kiểm tra điện thoại.'
+            : (out.reason || out.error || `HTTP ${res.status}`);
+          setTgUiStatus(msg, out.sent ? 'positive' : 'negative');
+          if (!out.sent && out.reason && out.reason.includes('Chưa cấu hình')) {
+            const box = document.getElementById('tgSetupBox');
+            if (box) box.style.display = 'block';
+          }
           emitWebAlert({
-            title: out.sent ? '✈️ Telegram Test Thành Công' : '✈️ Telegram Chưa Gửi Được',
-            body: out.sent ? 'Đã gửi tin nhắn Ping kèm giá Spot/ML/Gate tới bot Telegram.' : (out.reason || 'Lỗi gửi Telegram'),
+            title: out.sent ? 'Telegram Test Thành Công' : 'Telegram Chưa Gửi Được',
+            body: msg,
             kind: out.sent ? 'INFO' : 'WARN',
-            tone: out.sent ? 'positive' : 'neutral',
+            tone: out.sent ? 'positive' : 'negative',
             badge: 'TG TEST',
           });
           renderNotificationCenter(latestChartData?.forward_summary);
         } catch (e) {
-          statusEl.textContent = 'Lỗi gọi /api/gold/telegram/test: ' + e.message;
+          setTgUiStatus('Lỗi gọi /api/gold/telegram/test: ' + e.message, 'negative');
         }
       });
 

@@ -202,13 +202,95 @@ def is_telegram_configured() -> bool:
     return bool(token and chat_id)
 
 
+def resolve_chat_id_from_bot_token(bot_token: str) -> str | None:
+    """Tự tìm chat_id gần nhất từ Telegram getUpdates nếu người dùng đã bấm Start cho bot."""
+    token = str(bot_token or "").strip()
+    if not token:
+        return None
+    try:
+        resp = requests.get(f"https://api.telegram.org/bot{token}/getUpdates", params={"limit": 10}, timeout=6)
+        if not resp.ok:
+            return None
+        data = resp.json()
+        for upd in reversed(data.get("result") or []):
+            for key in ("message", "edited_message", "channel_post", "my_chat_member"):
+                obj = upd.get(key)
+                if isinstance(obj, dict) and isinstance(obj.get("chat"), dict) and obj["chat"].get("id") is not None:
+                    return str(obj["chat"]["id"])
+    except Exception:
+        return None
+    return None
+
+
+def save_telegram_credentials_to_env(
+    bot_token: str,
+    chat_id: str,
+    env_path: str | None = None,
+) -> dict:
+    """Lưu TELEGRAM_BOT_TOKEN & TELEGRAM_CHAT_ID vào .env và cập nhật ngay trong RAM (không trả về token thô)."""
+    import os
+
+    token = str(bot_token or "").strip()
+    cid = str(chat_id or "").strip()
+    if not token:
+        raise ValueError("Vui lòng nhập TELEGRAM_BOT_TOKEN (lấy từ @BotFather)")
+    if not cid:
+        detected = resolve_chat_id_from_bot_token(token)
+        if detected:
+            cid = detected
+        else:
+            raise ValueError(
+                "Chưa có TELEGRAM_CHAT_ID và chưa tự dò được từ bot — hãy nhắn /start cho bot trên Telegram rồi thử lại, hoặc điền trực tiếp Chat ID"
+            )
+
+    root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    target_env = env_path or os.path.join(root_dir, ".env")
+
+    existing_lines: list[str] = []
+    if os.path.exists(target_env):
+        with open(target_env, "r", encoding="utf-8") as f:
+            existing_lines = f.read().splitlines()
+
+    updates = {"TELEGRAM_BOT_TOKEN": token, "TELEGRAM_CHAT_ID": cid}
+    seen: set[str] = set()
+    new_lines: list[str] = []
+    for raw in existing_lines:
+        stripped = raw.strip()
+        if stripped and not stripped.startswith("#") and "=" in stripped:
+            k = stripped.split("=", 1)[0].strip()
+            if k in updates:
+                new_lines.append(f"{k}={updates[k]}")
+                seen.add(k)
+                continue
+        new_lines.append(raw)
+    for k, v in updates.items():
+        if k not in seen:
+            new_lines.append(f"{k}={v}")
+
+    with open(target_env, "w", encoding="utf-8") as f:
+        f.write("\n".join(new_lines) + "\n")
+
+    os.environ["TELEGRAM_BOT_TOKEN"] = token
+    os.environ["TELEGRAM_CHAT_ID"] = cid
+    config.TELEGRAM_BOT_TOKEN = token
+    config.TELEGRAM_CHAT_ID = cid
+
+    masked = f"***{token[-4:]}" if len(token) > 4 else "****"
+    return {
+        "saved": True,
+        "telegram_configured": True,
+        "chat_id": cid,
+        "token_masked": masked,
+    }
+
+
 def send_telegram_message(text: str, bot_token: str | None = None, chat_id: str | None = None) -> dict:
     """Gửi tin nhắn văn bản tới Telegram nếu đã cấu hình TELEGRAM_BOT_TOKEN và TELEGRAM_CHAT_ID."""
     token, target_chat = _resolve_telegram_credentials(bot_token=bot_token, chat_id=chat_id)
     if not token or not target_chat:
         return {
             "sent": False,
-            "reason": "Chưa cấu hình TELEGRAM_BOT_TOKEN hoặc TELEGRAM_CHAT_ID trong biến môi trường",
+            "reason": "Chưa cấu hình TELEGRAM_BOT_TOKEN hoặc TELEGRAM_CHAT_ID trên server đang chạy",
         }
 
     url = f"https://api.telegram.org/bot{token}/sendMessage"
@@ -224,10 +306,18 @@ def send_telegram_message(text: str, bot_token: str | None = None, chat_id: str 
                 desc = err_payload.get("description") or resp.text
             except Exception:
                 desc = resp.text
+            hint = desc
+            low = str(desc).lower()
+            if "chat not found" in low:
+                hint = f"{desc} — Hãy mở Telegram và nhắn /start cho bot của bạn trước rồi thử lại"
+            elif resp.status_code in (401, 404):
+                hint = f"Bot Token không hợp lệ hoặc đã thu hồi ({desc})"
+            elif "bot was blocked" in low or resp.status_code == 403:
+                hint = f"Bot bị chặn hoặc chưa có quyền nhắn vào chat/group ({desc})"
             return {
                 "sent": False,
                 "status_code": resp.status_code,
-                "reason": f"Telegram HTTP {resp.status_code}: {desc}",
+                "reason": f"Telegram HTTP {resp.status_code}: {hint}",
             }
         return {"sent": True, "response": resp.json()}
     except Exception as exc:

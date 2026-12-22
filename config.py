@@ -3,6 +3,29 @@
 import os
 
 
+def _load_local_dotenv() -> None:
+    """Nạp nhẹ file .env ở thư mục gốc nếu có (chỉ điền biến chưa đặt ở OS/Render)."""
+    env_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+    if not os.path.exists(env_path):
+        return
+    try:
+        with open(env_path, "r", encoding="utf-8") as f:
+            for raw in f:
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, val = line.split("=", 1)
+                k = key.strip()
+                v = val.strip().strip('"').strip("'")
+                if k:
+                    os.environ.setdefault(k, v)
+    except OSError:
+        pass
+
+
+_load_local_dotenv()
+
+
 # Kill Switch thực thi lệnh thật/Demo (mặc định TẮT -> chế độ OBSERVE_PAPER, bật bằng GOLD_TRADING_ENABLED=1)
 GOLD_TRADING_ENABLED = os.getenv("GOLD_TRADING_ENABLED", "0").strip().lower() in {"1", "true", "yes"}
 

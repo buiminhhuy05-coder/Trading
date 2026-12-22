@@ -1321,3 +1321,83 @@ def test_ml_explainability_retrain_and_right_rail_ui(monkeypatch, tmp_path):
         assert forbidden not in html
     for required in ("mlAnalysisPanelCard", "retrainMlBtn", "mlDriversBody", "mlDecisionBanner", "/api/gold/ml_retrain", "renderMlAnalysisPanel"):
         assert required in html
+
+
+def test_telegram_web_config_auto_chat_id_and_notify_feedback(monkeypatch, tmp_path):
+    """Kiểm tra lưu .env Telegram không lộ token, tự dò chat_id, gợi ý lỗi chat not found và API /api/gold/telegram/config."""
+    import os
+    import threading
+    from http.server import ThreadingHTTPServer
+    import requests
+    import config
+    import dashboard_server as ds
+    from scripts import telegram_notifier as tn
+
+    monkeypatch.setattr(config, "TELEGRAM_BOT_TOKEN", "")
+    monkeypatch.setattr(config, "TELEGRAM_CHAT_ID", "")
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
+    monkeypatch.delenv("TELEGRAM_CHAT_ID", raising=False)
+    monkeypatch.setattr(tn, "resolve_chat_id_from_bot_token", lambda tok: "99887766")
+
+    env_file = tmp_path / ".env"
+    saved = tn.save_telegram_credentials_to_env("123456:TESTTOKEN5678", "", env_path=str(env_file))
+    assert saved["saved"] is True
+    assert saved["chat_id"] == "99887766"
+    assert saved["token_masked"] == "***5678"
+    assert "123456:TESTTOKEN5678" not in repr(saved)
+    assert "TELEGRAM_CHAT_ID=99887766" in env_file.read_text(encoding="utf-8")
+
+    class _BadChatResp:
+        ok = False
+        status_code = 400
+        text = '{"description":"Bad Request: chat not found"}'
+
+        def json(self):
+            return {"ok": False, "description": "Bad Request: chat not found"}
+
+    with monkeypatch.context() as mp:
+        mp.setattr(tn.requests, "post", lambda *a, **kw: _BadChatResp())
+        fail_res = tn.send_telegram_message("hello", bot_token="123:ABC", chat_id="999")
+    assert fail_res["sent"] is False
+    assert "/start" in fail_res["reason"]
+
+    monkeypatch.setattr(config, "DASHBOARD_API_TOKEN", "tg-cfg-tok")
+    monkeypatch.setattr(
+        ds,
+        "save_telegram_credentials_to_env",
+        lambda bot_token, chat_id: {
+            "saved": True,
+            "telegram_configured": True,
+            "chat_id": "99887766",
+            "token_masked": "***5678",
+        },
+    )
+    monkeypatch.setattr(ds, "send_telegram_message", lambda text: {"sent": True})
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), ds.DashboardHandler)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        unauth = requests.post(
+            f"http://127.0.0.1:{port}/api/gold/telegram/config",
+            json={"bot_token": "x", "chat_id": "1"},
+            timeout=5,
+        )
+        assert unauth.status_code == 401
+
+        auth_res = requests.post(
+            f"http://127.0.0.1:{port}/api/gold/telegram/config",
+            headers={"X-API-Token": "tg-cfg-tok"},
+            json={"bot_token": "123456:TESTTOKEN5678", "chat_id": ""},
+            timeout=5,
+        ).json()
+        assert auth_res["ok"] is True and auth_res["test_sent"] is True and auth_res["token_masked"] == "***5678"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    index_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dashboard", "index.html")
+    with open(index_path, "r", encoding="utf-8") as f:
+        html = f.read()
+    for required in ("tgSetupBox", "tgBotTokenInput", "tgChatIdInput", "saveTgConfigBtn", "notifyTgStatus", "/api/gold/telegram/config"):
+        assert required in html
