@@ -20,7 +20,7 @@ from ai_engine.ml_signal_strategy import (
 from ai_engine.news_gate import evaluate_news_gate, fetch_forex_factory_calendar_with_status
 from ai_engine.short_term_forecast import predict_next_bar
 from backtest.gold_sr_backtest import compute_causal_trail_atrs, simulate_trade_exit_bars
-from collector.gold_realtime_feed import fetch_live_gold_m15
+from collector.gold_realtime_feed import fetch_live_gold_m15, fetch_live_tick_bar
 from collector.mt5_bridge import fetch_mt5_tick, send_mt5_demo_order, sync_mt5_demo_positions_trailing
 from common.quant_formulas import (
     compute_adx,
@@ -959,6 +959,19 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return
             except Exception as exc:  # pragma: no cover
                 self._send_json(500, {"error": str(exc)})
+                return
+
+        if parsed.path == "/api/gold/live_bar":
+            try:
+                qs = parse_qs(parsed.query)
+                source = str(qs.get("source", ["TV_FX_IDC"])[0]).strip().upper()
+                if source not in ("TV_FX_IDC", "TV_OANDA", "MT5", "MT5_AUTO", "LIVE", "LIVE_XAUUSD", "LIVE_247", "LIVE_PAXG", "LIVE_GC"):
+                    self._send_json(200, {"ok": True, "is_live": False, "skipped": True, "source": source})
+                    return
+                self._send_json(200, fetch_live_tick_bar(source=source))
+                return
+            except Exception as exc:  # pragma: no cover
+                self._send_json(500, {"ok": False, "error": str(exc)})
                 return
 
         if parsed.path == "/api/gold/chart":

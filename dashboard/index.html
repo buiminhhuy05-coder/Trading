@@ -424,8 +424,8 @@
 
         <button id="notifyBellBtn" title="Bật/tắt âm thanh chuông & thông báo trình duyệt khi có tín hiệu BUY/SELL mới hoặc Forward đóng/mở lệnh">🔔 Thông báo Web: TẮT</button>
         <span id="telegramCfgBadge" class="badge" style="background:rgba(142,166,200,0.12); color:var(--muted); border-color:rgba(142,166,200,0.3);">✈️ TG: --</span>
-        <button class="live-on" id="autoPollBtn">🔄 Realtime 10s: BẬT</button>
-        <div id="liveBadge" class="badge">LIVE REALTIME</div>
+        <button class="live-on" id="autoPollBtn">🔄 Realtime 0.5s: BẬT</button>
+        <div id="liveBadge" class="badge">LIVE 0.5s</div>
       </div>
     </div>
 
@@ -684,6 +684,9 @@
       let isSyncingRange = false;
       let autoPollEnabled = true;
       let pollTimer = null;
+      let fastPollTimer = null;
+      let fastPollInFlight = false;
+      let lastFastBarKey = '';
       let firstLoad = true;
       let lastViewKey = '';
       let latestBriefingPlans = null;
@@ -1618,7 +1621,7 @@
           const staleNote = data.data_stale ? ` • ⚠️ DỮ LIỆU TRỄ (${Math.round(data.data_age_seconds / 60)}p)` : '';
           document.getElementById('sourceSubtitle').textContent =
             `Nguồn: ${data.source_label} • Chế độ cản: ${data.sr_mode === 'intraday' ? 'Trong Ngày (Intraday)' : 'Đa Khung (Swing)'} • Cập nhật lúc: ${nowStr}${staleNote}`;
-          document.getElementById('liveBadge').textContent = data.is_live ? '🟢 LIVE REALTIME' : '📁 CSV HISTORY';
+          document.getElementById('liveBadge').textContent = data.is_live ? '🟢 LIVE 0.5s' : '📁 CSV HISTORY';
           document.getElementById('srPanelTitle').textContent =
             data.sr_mode === 'intraday' ? 'Bản Đồ Cản Trong Ngày (Intraday)' : 'Bản Đồ Cản Đa Khung (Swing)';
 
@@ -1803,9 +1806,79 @@
         }
       }
 
+      async function fastPollLiveBar() {
+        if (!autoPollEnabled || fastPollInFlight || !candleSeries || !latestVnCandles.length) return;
+        const source = document.getElementById('sourceSelect')?.value || 'TV_FX_IDC';
+        if (source === 'CSV') return;
+        fastPollInFlight = true;
+        try {
+          const res = await fetch(`/api/gold/live_bar?source=${encodeURIComponent(source)}`, { cache: 'no-store' });
+          const d = await res.json();
+          if (!d || !d.ok || !d.bar) return;
+          const b = d.bar;
+          const tf = document.getElementById('tfSelect')?.value || 'M15';
+          const stepSec = tf === 'H4' ? 14400 : tf === 'H1' ? 3600 : 900;
+          const alignedVnTime = Math.floor(Number(b.time) / stepSec) * stepSec + VN_OFFSET_SEC;
+          const prev = latestVnCandles[latestVnCandles.length - 1];
+          if (!prev) return;
+
+          let updated = null;
+          if (alignedVnTime === prev.time) {
+            updated = {
+              time: prev.time,
+              open: prev.open,
+              high: Math.max(prev.high, Number(b.high), Number(b.close)),
+              low: Math.min(prev.low, Number(b.low), Number(b.close)),
+              close: Number(b.close),
+              volume: Math.max(Number(prev.volume || 0), Number(b.volume || 0)),
+            };
+            latestVnCandles[latestVnCandles.length - 1] = updated;
+          } else if (alignedVnTime > prev.time) {
+            updated = {
+              time: alignedVnTime,
+              open: Number(b.open),
+              high: Number(b.high),
+              low: Number(b.low),
+              close: Number(b.close),
+              volume: Number(b.volume || 0),
+            };
+            latestVnCandles.push(updated);
+          }
+
+          if (updated) {
+            candleSeries.update(updated);
+            if (volumeSeries) {
+              volumeSeries.update({
+                time: updated.time,
+                value: Number(updated.volume || 0),
+                color: updated.close >= updated.open ? 'rgba(61, 220, 151, 0.28)' : 'rgba(255, 93, 115, 0.28)',
+              });
+            }
+            const spot = Number(d.spot_price ?? updated.close);
+            const priceEl = document.getElementById('goldPriceValue');
+            if (priceEl && Number.isFinite(spot)) priceEl.textContent = `$${spot.toFixed(2)}`;
+            const badgeEl = document.getElementById('liveBadge');
+            if (badgeEl) badgeEl.textContent = '🟢 LIVE 0.5s';
+
+            const curKey = `${updated.time}:${updated.close}`;
+            if (curKey !== lastFastBarKey) {
+              lastFastBarKey = curKey;
+              if (customIndicatorActive) runCustomIndicator(true);
+            }
+          }
+        } catch (_) {
+        } finally {
+          fastPollInFlight = false;
+        }
+      }
+
       function schedulePolling() {
         if (pollTimer) clearInterval(pollTimer);
+        if (fastPollTimer) clearInterval(fastPollTimer);
+        pollTimer = null;
+        fastPollTimer = null;
         if (autoPollEnabled) {
+          fastPollTimer = setInterval(fastPollLiveBar, 500);
           pollTimer = setInterval(() => loadGoldChart(true), 10000);
         }
       }
@@ -1813,7 +1886,7 @@
       document.getElementById('autoPollBtn').addEventListener('click', (e) => {
         autoPollEnabled = !autoPollEnabled;
         const btn = e.currentTarget;
-        btn.textContent = autoPollEnabled ? '🔄 Realtime 10s: BẬT' : '⏸️ Realtime 10s: TẮT';
+        btn.textContent = autoPollEnabled ? '🔄 Realtime 0.5s: BẬT' : '⏸️ Realtime 0.5s: TẮT';
         btn.className = autoPollEnabled ? 'live-on' : '';
         schedulePolling();
       });

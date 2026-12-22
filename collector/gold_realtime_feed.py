@@ -222,3 +222,230 @@ def fetch_live_gold_m15(source: str = "TV_FX_IDC", limit: int = 400) -> tuple[pd
             last_err = exc
 
     raise RuntimeError(f"Không thể kết nối nguồn XAUUSD Realtime: {last_err}")
+
+
+_FAST_TICK_CACHE: dict[str, dict] = {}
+_FAST_TICK_LOCK = threading.Lock()
+_FAST_TICK_TTL_SECONDS = 0.4
+
+
+class _TradingViewStream:
+    """Duy trì 1 WebSocket TradingView nền để nhận giá tick realtime (<0.5s) mà không reconnect liên tục."""
+
+    def __init__(self, tv_symbol: str = "FX_IDC:XAUUSD"):
+        self.tv_symbol = tv_symbol
+        self._lock = threading.Lock()
+        self._last_access = time.time()
+        self._running = False
+        self._thread: threading.Thread | None = None
+        self._latest_bar: dict | None = None
+        self._latest_ts = 0.0
+        self._bars_by_ts: dict[int, dict] = {}
+
+    def touch(self) -> None:
+        with self._lock:
+            self._last_access = time.time()
+            should_start = not self._running
+            if should_start:
+                self._running = True
+                self._thread = threading.Thread(
+                    target=self._run_loop,
+                    name=f"tv-stream-{self.tv_symbol}",
+                    daemon=True,
+                )
+                self._thread.start()
+
+    def get_latest(self) -> tuple[dict | None, float]:
+        self.touch()
+        with self._lock:
+            return (dict(self._latest_bar) if self._latest_bar else None), self._latest_ts
+
+    def _apply_tv_raw(self, ws, raw: str) -> None:
+        for part in re.split(r"~m~\d+~m~", raw):
+            if not part:
+                continue
+            if part.startswith("~h~"):
+                try:
+                    ws.send(f"~m~{len(part)}~m~{part}")
+                except Exception:
+                    pass
+                continue
+            if not part.startswith("{"):
+                continue
+            try:
+                msg = json.loads(part)
+            except Exception:
+                continue
+            m_name = msg.get("m")
+            if m_name not in ("timescale_update", "du"):
+                continue
+            p_list = msg.get("p") or []
+            if len(p_list) < 2 or not isinstance(p_list[1], dict):
+                continue
+            series_data = (p_list[1].get("sds_1") or {}).get("s") or []
+            if not series_data:
+                continue
+            with self._lock:
+                for item in series_data:
+                    v = item.get("v") or []
+                    if len(v) < 5:
+                        continue
+                    bar_ts = int(v[0])
+                    bar = {
+                        "time": bar_ts,
+                        "open": round(float(v[1]), 2),
+                        "high": round(float(v[2]), 2),
+                        "low": round(float(v[3]), 2),
+                        "close": round(float(v[4]), 2),
+                        "volume": round(float(v[5]) if len(v) > 5 and v[5] is not None else 0.0, 2),
+                    }
+                    self._bars_by_ts[bar_ts] = bar
+                    if len(self._bars_by_ts) > 250:
+                        oldest = sorted(self._bars_by_ts.keys())[:-200]
+                        for old_k in oldest:
+                            self._bars_by_ts.pop(old_k, None)
+                    self._latest_bar = bar
+                self._latest_ts = time.time()
+
+    def _run_loop(self) -> None:
+        while True:
+            with self._lock:
+                if time.time() - self._last_access > 45.0:
+                    self._running = False
+                    return
+            ws = None
+            try:
+                ws = websocket.create_connection(
+                    TV_WS_URL,
+                    headers={"Origin": "https://www.tradingview.com"},
+                    timeout=5,
+                )
+                ws.settimeout(2.0)
+                cs = "cs_" + "".join(random.choices(string.ascii_lowercase, k=10))
+                ws.send(_tv_pack("chart_create_session", [cs, ""]))
+                sym_cfg = json.dumps({"symbol": self.tv_symbol, "adjustment": "splits"})
+                ws.send(_tv_pack("resolve_symbol", [cs, "sds_sym_1", "=" + sym_cfg]))
+                ws.send(_tv_pack("create_series", [cs, "sds_1", "s1", "sds_sym_1", "15", 8, ""]))
+                while True:
+                    with self._lock:
+                        if time.time() - self._last_access > 45.0:
+                            self._running = False
+                            return
+                    try:
+                        raw = ws.recv()
+                        if raw:
+                            self._apply_tv_raw(ws, raw)
+                    except websocket.WebSocketTimeoutException:
+                        continue
+            except Exception:
+                time.sleep(1.0)
+            finally:
+                if ws is not None:
+                    try:
+                        ws.close()
+                    except Exception:
+                        pass
+
+
+_TV_STREAMS: dict[str, _TradingViewStream] = {}
+_TV_STREAMS_LOCK = threading.Lock()
+
+
+def _get_tv_stream(tv_symbol: str) -> _TradingViewStream:
+    with _TV_STREAMS_LOCK:
+        stream = _TV_STREAMS.get(tv_symbol)
+        if stream is None:
+            stream = _TradingViewStream(tv_symbol)
+            _TV_STREAMS[tv_symbol] = stream
+        return stream
+
+
+def fetch_live_tick_bar(source: str = "TV_FX_IDC") -> dict:
+    """Trả về nến M15 hiện tại ở tốc độ cao (<= 0.4s cache hoặc stream WebSocket) để cập nhật biểu đồ mỗi 0.5s."""
+    src_key = str(source).strip().upper()
+    now = time.time()
+
+    if src_key in ("MT5", "MT5_AUTO"):
+        from collector.mt5_bridge import fetch_mt5_tick
+
+        tick = fetch_mt5_tick("XAUUSD")
+        if tick.get("connected") and tick.get("bid") is not None:
+            price = round(float(tick["bid"]), 2)
+            bar_ts = (int(now) // 900) * 900
+            return {
+                "ok": True,
+                "is_live": True,
+                "source": src_key,
+                "bar": {"time": bar_ts, "open": price, "high": price, "low": price, "close": price, "volume": 0.0},
+                "spot_price": price,
+                "spread_usd": tick.get("spread_usd"),
+                "streaming": True,
+            }
+
+    if src_key in ("LIVE_XAUUSD", "LIVE_247", "LIVE_PAXG"):
+        with _FAST_TICK_LOCK:
+            cached = _FAST_TICK_CACHE.get(src_key)
+            if cached and (now - cached["ts"]) <= _FAST_TICK_TTL_SECONDS:
+                return dict(cached["payload"])
+        try:
+            resp = requests.get(
+                "https://fapi.binance.com/fapi/v1/ticker/price",
+                params={"symbol": "XAUUSDT"},
+                timeout=2,
+            )
+            resp.raise_for_status()
+            price = round(float(resp.json()["price"]), 2)
+            bar_ts = (int(now) // 900) * 900
+            payload = {
+                "ok": True,
+                "is_live": True,
+                "source": src_key,
+                "bar": {"time": bar_ts, "open": price, "high": price, "low": price, "close": price, "volume": 0.0},
+                "spot_price": price,
+                "streaming": True,
+            }
+            with _FAST_TICK_LOCK:
+                _FAST_TICK_CACHE[src_key] = {"ts": time.time(), "payload": payload}
+            return dict(payload)
+        except Exception:
+            pass
+
+    tv_sym = "OANDA:XAUUSD" if src_key == "TV_OANDA" else "FX_IDC:XAUUSD"
+    stream = _get_tv_stream(tv_sym)
+    bar, ts_update = stream.get_latest()
+    if bar is not None:
+        return {
+            "ok": True,
+            "is_live": True,
+            "source": src_key,
+            "bar": bar,
+            "spot_price": bar["close"],
+            "age_seconds": round(max(0.0, now - ts_update), 2),
+            "streaming": True,
+        }
+
+    # Nếu stream vừa khởi động chưa có nến đầu tiên -> trả nến cuối từ _LIVE_CACHE ngay (<1ms) trong lúc WS đang bắt tay
+    with _LIVE_CACHE_LOCK:
+        cached = _LIVE_CACHE.get(src_key) or _LIVE_CACHE.get("TV_FX_IDC")
+        if cached and cached.get("df") is not None and len(cached["df"]) > 0:
+            row = cached["df"].iloc[-1]
+            idx_ts = int(cached["df"].index[-1].timestamp())
+            bar_fallback = {
+                "time": idx_ts,
+                "open": round(float(row["open"]), 2),
+                "high": round(float(row["high"]), 2),
+                "low": round(float(row["low"]), 2),
+                "close": round(float(row["close"]), 2),
+                "volume": round(float(row.get("volume", 0.0)), 2),
+            }
+            return {
+                "ok": True,
+                "is_live": True,
+                "source": src_key,
+                "bar": bar_fallback,
+                "spot_price": bar_fallback["close"],
+                "warming_up": True,
+                "streaming": True,
+            }
+
+    return {"ok": True, "is_live": True, "source": src_key, "bar": None, "warming_up": True, "streaming": True}

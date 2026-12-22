@@ -971,7 +971,66 @@ def test_chart_indicators_causal_and_telegram_test_endpoint(monkeypatch):
         "exportPineBtn",
         "buildPineScriptV5",
         "playAlertChime",
+        "fastPollLiveBar",
+        "/api/gold/live_bar",
     ):
         assert token in html
     assert "<h1>" in html and "<h2>" in html
     assert re.search(r"<h[3-6]\b", html, flags=re.IGNORECASE) is None
+
+
+def test_tv_stream_du_parsing_and_live_bar_endpoint(monkeypatch):
+    """Kiểm tra giải mã frame du/heartbeat TradingView và route GET /api/gold/live_bar."""
+    import json
+    import threading
+    from http.server import ThreadingHTTPServer
+    import requests
+    import dashboard_server as ds
+    from collector import gold_realtime_feed as grf
+
+    stream = grf._TradingViewStream("FX_IDC:XAUUSD")
+    ws_sent: list[str] = []
+
+    class _FakeWs:
+        def send(self, txt):
+            ws_sent.append(txt)
+
+    du_msg = json.dumps({
+        "m": "du",
+        "p": ["cs_test", {"sds_1": {"s": [{"i": 1, "v": [1766400000, 3570.0, 3575.5, 3569.2, 3574.85, 42.0]}]}}],
+    })
+    raw_pkt = f"~m~4~m~~h~1~m~{len(du_msg)}~m~{du_msg}"
+    stream._apply_tv_raw(_FakeWs(), raw_pkt)
+    assert ws_sent == ["~m~4~m~~h~1"]
+    assert stream._latest_bar == {
+        "time": 1766400000,
+        "open": 3570.0,
+        "high": 3575.5,
+        "low": 3569.2,
+        "close": 3574.85,
+        "volume": 42.0,
+    }
+
+    monkeypatch.setattr(
+        ds,
+        "fetch_live_tick_bar",
+        lambda source="TV_FX_IDC": {
+            "ok": True,
+            "is_live": True,
+            "source": source,
+            "bar": {"time": 1766400000, "open": 3570.0, "high": 3575.5, "low": 3569.2, "close": 3575.42, "volume": 45.0},
+            "spot_price": 3575.42,
+        },
+    )
+    server = ThreadingHTTPServer(("127.0.0.1", 0), ds.DashboardHandler)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        csv_res = requests.get(f"http://127.0.0.1:{port}/api/gold/live_bar?source=CSV", timeout=5).json()
+        assert csv_res["ok"] is True and csv_res["skipped"] is True
+
+        live_res = requests.get(f"http://127.0.0.1:{port}/api/gold/live_bar?source=TV_FX_IDC", timeout=5).json()
+        assert live_res["ok"] is True and live_res["spot_price"] == 3575.42
+    finally:
+        server.shutdown()
+        server.server_close()
