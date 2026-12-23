@@ -36,7 +36,8 @@ if ROOT_DIR not in sys.path:
 import config
 from ai_engine.ml_signal_strategy import (
     find_ml_signal_trades,
-    load_or_train_live_ml_signal_bundle,
+    load_active_live_ml_signal_bundle,
+    maybe_run_continuous_ml_learning,
     predict_ml_signal_snapshot,
 )
 from ai_engine.news_gate import evaluate_news_gate, fetch_forex_factory_calendar_with_status
@@ -284,6 +285,7 @@ def run_forward_tick(
     notify_blocked: bool = True,
     notify_heartbeat: bool = False,
     heartbeat_minutes: int = 60,
+    auto_learn: bool | None = None,
 ) -> dict[str, Any]:
     """Thực thi 1 nhịp quét Forward-Test: cập nhật lệnh đang mở -> tìm tín hiệu mới -> ghi sổ & báo Telegram."""
     paper = tracker or ForwardPaperTracker()
@@ -417,7 +419,7 @@ def run_forward_tick(
             )
 
     # 2) Quét tín hiệu MỚI nếu hiện không có vị thế mở
-    bundle = signal_bundle or (load_or_train_live_ml_signal_bundle() if strat_key == "ML_SIGNAL" else None)
+    bundle = signal_bundle or (load_active_live_ml_signal_bundle() if strat_key == "ML_SIGNAL" else None)
     if open_pos is None:
         if strat_key == "ML_SIGNAL":
             raw_sigs = find_ml_signal_trades(
@@ -605,7 +607,7 @@ def run_forward_tick(
         sig_snap = predict_ml_signal_snapshot(
             raw_bars,
             use_closed_bar_only=use_closed_bar_only,
-            signal_bundle=bundle if strat_key == "ML_SIGNAL" else load_or_train_live_ml_signal_bundle(),
+            signal_bundle=bundle if strat_key == "ML_SIGNAL" else load_active_live_ml_signal_bundle(),
         )
         ml_snap.update(sig_snap)
     except Exception as exc:
@@ -652,6 +654,14 @@ def run_forward_tick(
                 )
                 telegram_results.append({"type": "HEARTBEAT", **tg_hb})
 
+    should_auto_learn = (bars is None and tracker is None) if auto_learn is None else bool(auto_learn)
+    ml_auto_learn: dict[str, Any] = {"ok": True, "triggered": False, "skipped": True}
+    if should_auto_learn:
+        try:
+            ml_auto_learn = maybe_run_continuous_ml_learning(live_frame=raw_bars, source_label=source_label)
+        except Exception as exc:
+            ml_auto_learn = {"ok": False, "triggered": False, "error": str(exc)}
+
     return {
         "ok": True,
         "source": source,
@@ -666,6 +676,7 @@ def run_forward_tick(
         "heartbeat_now": heartbeat_now,
         "telegram": telegram_results,
         "mt5_trailing_sync": mt5_trail_sync,
+        "ml_auto_learn": ml_auto_learn,
         "forward_summary": paper.summary(initial_balance=balance),
     }
 

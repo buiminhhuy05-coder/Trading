@@ -14,11 +14,14 @@ import config
 from ai_engine.ml_signal_strategy import (
     compute_ml_forward_stats,
     find_ml_signal_trades,
+    get_ml_auto_learn_state,
     get_ml_learning_history,
     load_active_live_ml_signal_bundle,
     load_or_train_ml_signal_bundle,
+    maybe_run_continuous_ml_learning,
     predict_ml_signal_snapshot,
     retrain_live_ml_signal_bundle,
+    save_ml_auto_learn_config,
 )
 from ai_engine.news_gate import evaluate_news_gate, fetch_forex_factory_calendar_with_status
 from ai_engine.short_term_forecast import predict_next_bar
@@ -710,6 +713,7 @@ def build_gold_chart_payload(
             pass
         ml_forecast["learning_history"] = get_ml_learning_history(limit=6)
         ml_forecast["ml_forward_stats"] = compute_ml_forward_stats()
+        ml_forecast["auto_learn_state"] = get_ml_auto_learn_state()
     except Exception as ml_err:
         ml_forecast = {"error": str(ml_err)}
 
@@ -1199,6 +1203,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         "top_weights": bundle.get("top_weights", {}),
                         "learning_history": get_ml_learning_history(limit=8),
                         "ml_forward_stats": compute_ml_forward_stats(),
+                        "auto_learn_state": get_ml_auto_learn_state(),
                     },
                 )
                 return
@@ -1265,6 +1270,46 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         "reason": res["reason"],
                         "log_entry": res["log_entry"],
                         "metrics": res["metrics"],
+                        "learning_history": get_ml_learning_history(limit=8),
+                        "ml_forward_stats": compute_ml_forward_stats(),
+                        "auto_learn_state": get_ml_auto_learn_state(),
+                    },
+                )
+                return
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
+        if parsed.path == "/api/gold/ml_auto_config":
+            try:
+                data = json.loads(raw_body or "{}")
+                enabled = data.get("enabled") if "enabled" in data else None
+                interval_minutes = int(data["interval_minutes"]) if "interval_minutes" in data and data["interval_minutes"] is not None else None
+                min_new_bars = int(data["min_new_bars"]) if "min_new_bars" in data and data["min_new_bars"] is not None else None
+                state = save_ml_auto_learn_config(
+                    enabled=enabled,
+                    interval_minutes=interval_minutes,
+                    min_new_bars=min_new_bars,
+                )
+                run_res: dict | None = None
+                if bool(data.get("run_now")):
+                    src = str(data.get("source", "TV_FX_IDC")).strip().upper()
+                    live_df = None
+                    src_label = src
+                    if src != "CSV":
+                        try:
+                            live_df, fetched_label = fetch_live_gold_m15(source=src, limit=1200)
+                            src_label = fetched_label
+                        except Exception:
+                            live_df = None
+                    run_res = maybe_run_continuous_ml_learning(live_frame=live_df, source_label=src_label, force=True)
+                    state = run_res.get("state", get_ml_auto_learn_state())
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "auto_learn_state": state,
+                        "run_result": run_res,
                         "learning_history": get_ml_learning_history(limit=8),
                         "ml_forward_stats": compute_ml_forward_stats(),
                     },
@@ -1449,6 +1494,36 @@ def start_embedded_forward_worker(
     return thread
 
 
+def start_embedded_continuous_ml_worker(
+    stop_event: threading.Event,
+    *,
+    source: str = "TV_FX_IDC",
+    check_interval_seconds: int = 60,
+) -> threading.Thread:
+    """Thread nền tự động tích lũy nến Live + Walk-Forward retrain định kỳ khi không chạy ForwardWorker."""
+    safe_check = max(30, int(check_interval_seconds))
+
+    def _ml_loop() -> None:
+        stop_event.wait(15)
+        while not stop_event.is_set():
+            try:
+                st = get_ml_auto_learn_state()
+                if st.get("enabled", True):
+                    out = maybe_run_continuous_ml_learning(source_label=source)
+                    if out.get("triggered"):
+                        print(
+                            f"[AutoML] approved={out.get('approved')} | {out.get('reason')}",
+                            flush=True,
+                        )
+            except Exception as exc:
+                print(f"[AutoML] lỗi chu kỳ: {exc}", flush=True)
+            stop_event.wait(safe_check)
+
+    thread = threading.Thread(target=_ml_loop, name="gold-continuous-ml-worker", daemon=True)
+    thread.start()
+    return thread
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="XAUUSD Quant Dashboard + Optional Embedded Forward Worker")
     parser.add_argument("--with-worker", action="store_true", help="Bật worker Forward-test nền mỗi N giây")
@@ -1476,6 +1551,9 @@ if __name__ == "__main__":
             sync_mt5_trailing=bool(args.sync_mt5_trailing or config.GOLD_SYNC_MT5_TRAILING),
         )
         print(f"Embedded Forward Worker ENABLED (interval={max(15, int(args.interval))}s, source={args.source}, strategy={args.strategy})", flush=True)
+    else:
+        start_embedded_continuous_ml_worker(worker_stop_event, source=args.source)
+        print(f"Embedded Continuous ML Worker ENABLED (source={args.source})", flush=True)
 
     server = ThreadingHTTPServer((HOST, PORT), DashboardHandler)
     print(f"Dashboard running on http://{HOST}:{PORT}", flush=True)

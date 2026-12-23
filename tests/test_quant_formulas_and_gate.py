@@ -1401,3 +1401,172 @@ def test_telegram_web_config_auto_chat_id_and_notify_feedback(monkeypatch, tmp_p
         html = f.read()
     for required in ("tgSetupBox", "tgBotTokenInput", "tgChatIdInput", "saveTgConfigBtn", "notifyTgStatus", "/api/gold/telegram/config"):
         assert required in html
+
+
+def test_continuous_ml_learning_archive_feedback_and_api(monkeypatch, tmp_path):
+    """Kiểm tra kho lưu nến Live, phản hồi Forward PAPER_CLOSED, scheduler chống lặp & API /api/gold/ml_auto_config."""
+    import json
+    import os
+    import threading
+    from http.server import ThreadingHTTPServer
+    import numpy as np
+    import pandas as pd
+    import requests
+    import config
+    import dashboard_server as ds
+    from ai_engine.ml_signal_strategy import (
+        append_live_bars_archive,
+        compute_ml_forward_stats,
+        get_ml_auto_learn_state,
+        get_ml_learning_history,
+        load_live_bars_archive,
+        maybe_run_continuous_ml_learning,
+        save_ml_auto_learn_config,
+    )
+
+    archive_csv = tmp_path / "live_m15_history.csv"
+    live_idx = pd.date_range("2026-01-05 00:00:00", periods=460, freq="15min", tz="UTC")
+    tl = np.arange(len(live_idx), dtype=float)
+    cl = 3550.0 + 0.04 * tl + 10.0 * np.cos(2.0 * np.pi * tl / 28.0)
+    ol = np.roll(cl, 1)
+    ol[0] = cl[0]
+    live_df = pd.DataFrame(
+        {
+            "open": ol,
+            "high": np.maximum(ol, cl) + 2.8,
+            "low": np.minimum(ol, cl) - 2.8,
+            "close": cl,
+            "volume": 120.0,
+        },
+        index=live_idx,
+    )
+
+    arch1 = append_live_bars_archive(live_df, archive_path=str(archive_csv))
+    assert arch1["total_bars"] == len(live_df) - 1
+    assert arch1["added_bars"] == len(live_df) - 1
+    # Ghi trùng lại cùng live_df -> added_bars == 0
+    arch2 = append_live_bars_archive(live_df, archive_path=str(archive_csv))
+    assert arch2["added_bars"] == 0 and arch2["total_bars"] == len(live_df) - 1
+    loaded_arch = load_live_bars_archive(str(archive_csv))
+    assert len(loaded_arch) == len(live_df) - 1
+
+    csv_idx = pd.date_range("2025-10-01 00:00:00", periods=4500, freq="15min", tz="UTC")
+    tc = np.arange(len(csv_idx), dtype=float)
+    c_csv = 3380.0 + 0.05 * tc + 12.0 * np.sin(2.0 * np.pi * tc / 32.0)
+    o_csv = np.roll(c_csv, 1)
+    o_csv[0] = c_csv[0]
+    csv_file = tmp_path / "base_gold.csv"
+    pd.DataFrame(
+        {
+            "open_time": (csv_idx - pd.Timedelta(hours=5)).strftime("%Y-%m-%d %H:%M:%S"),
+            "open": o_csv,
+            "high": np.maximum(o_csv, c_csv) + 3.0,
+            "low": np.minimum(o_csv, c_csv) - 3.0,
+            "close": c_csv,
+            "volume": 100.0,
+        }
+    ).to_csv(csv_file, index=False)
+
+    # Tạo 1 lệnh PAPER_CLOSED thật khớp đúng giờ phiên 08:00..17:00 UTC trong tập train (< cutoff)
+    train_sample_ts = next(ts for ts in csv_idx[1500:3500] if ts.hour in range(8, 17))
+    ledger_path = tmp_path / "paper_sim.jsonl"
+    ledger_path.write_text(
+        json.dumps(
+            {
+                "event_type": "PAPER_CLOSED",
+                "strategy": "ML_SIGNAL",
+                "side": "BUY",
+                "signal_time": train_sample_ts.isoformat(),
+                "net_pnl_usd": 62.5,
+                "r_multiple": 1.85,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    fwd = compute_ml_forward_stats(ledger_path=str(ledger_path))
+    assert fwd["total"] == 1 and fwd["wins"] == 1 and fwd["net_pnl_usd"] == 62.5
+
+    state_json = tmp_path / "ml_auto_learn_state.json"
+    model_out = tmp_path / "gold_ml_signal_adapted.joblib"
+    log_out = tmp_path / "ml_learning_history.jsonl"
+
+    run1 = maybe_run_continuous_ml_learning(
+        live_frame=live_df,
+        source_label="TEST_AUTO_TV",
+        state_path=str(state_json),
+        csv_path=str(csv_file),
+        save_path=str(model_out),
+        log_path=str(log_out),
+        archive_path=str(archive_csv),
+        ledger_path=str(ledger_path),
+    )
+    assert run1["ok"] is True and run1["triggered"] is True
+    assert run1["metrics"]["archive_bars"] == len(live_df) - 1
+    assert run1["metrics"]["forward_lessons_applied"] == 1
+    assert run1["log_entry"]["trigger"] == "AUTO"
+    assert run1["state"]["runs_count"] == 1
+
+    # Gọi lại ngay sau đó -> bị chặn bởi cooldown interval
+    run2 = maybe_run_continuous_ml_learning(
+        live_frame=live_df,
+        source_label="TEST_AUTO_TV",
+        state_path=str(state_json),
+        csv_path=str(csv_file),
+        save_path=str(model_out),
+        log_path=str(log_out),
+        archive_path=str(archive_csv),
+        ledger_path=str(ledger_path),
+    )
+    assert run2["triggered"] is False and run2["skipped"] is True
+
+    # Tắt chế độ tự học -> không trigger ngay cả khi chưa cooldown
+    cfg_off = save_ml_auto_learn_config(enabled=False, interval_minutes=30, state_path=str(state_json), archive_path=str(archive_csv))
+    assert cfg_off["enabled"] is False and cfg_off["interval_minutes"] == 30
+    hist = get_ml_learning_history(log_path=str(log_out), limit=5)
+    assert len(hist) == 1 and hist[0]["trigger"] == "AUTO" and hist[0]["forward_lessons_applied"] == 1
+
+    # Kiểm thử API /api/gold/ml_auto_config có kiểm tra DASHBOARD_API_TOKEN
+    monkeypatch.setattr(config, "DASHBOARD_API_TOKEN", "auto-ml-tok")
+    monkeypatch.setattr(
+        ds,
+        "save_ml_auto_learn_config",
+        lambda enabled=None, interval_minutes=None, min_new_bars=None: {
+            "enabled": True if enabled is None else bool(enabled),
+            "interval_minutes": 30 if interval_minutes is None else int(interval_minutes),
+            "archive_bars": 459,
+            "runs_count": 2,
+            "seconds_until_next": 1800,
+        },
+    )
+    monkeypatch.setattr(ds, "get_ml_learning_history", lambda limit=8: [])
+    monkeypatch.setattr(ds, "compute_ml_forward_stats", lambda: {"total": 1, "wins": 1, "losses": 0, "win_rate": 100.0, "net_r": 1.85})
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), ds.DashboardHandler)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        unauth = requests.post(
+            f"http://127.0.0.1:{port}/api/gold/ml_auto_config",
+            json={"enabled": True, "interval_minutes": 30},
+            timeout=5,
+        )
+        assert unauth.status_code == 401
+
+        auth_res = requests.post(
+            f"http://127.0.0.1:{port}/api/gold/ml_auto_config",
+            headers={"X-API-Token": "auto-ml-tok"},
+            json={"enabled": True, "interval_minutes": 30},
+            timeout=5,
+        ).json()
+        assert auth_res["ok"] is True
+        assert auth_res["auto_learn_state"]["interval_minutes"] == 30
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    index_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dashboard", "index.html")
+    with open(index_path, "r", encoding="utf-8") as f:
+        html = f.read()
+    for required in ("autoLearnToggleBtn", "autoLearnIntervalSelect", "/api/gold/ml_auto_config", "auto_learn_state"):
+        assert required in html

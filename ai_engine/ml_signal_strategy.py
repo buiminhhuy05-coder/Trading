@@ -18,7 +18,8 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timezone
+import threading
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import joblib
@@ -49,6 +50,9 @@ DEFAULT_LIVE_ML_SIGNAL_PATH = os.path.join(ROOT_DIR, "models", "gold_ml_signal_l
 DEFAULT_ADAPTED_ML_SIGNAL_PATH = os.path.join(ROOT_DIR, "data", "journal", "gold_ml_signal_adapted.joblib")
 DEFAULT_ML_LEARNING_LOG_PATH = os.path.join(ROOT_DIR, "data", "journal", "ml_learning_history.jsonl")
 DEFAULT_FORWARD_LEDGER_PATH = os.path.join(ROOT_DIR, "data", "journal", "paper_sim.jsonl")
+DEFAULT_LIVE_BARS_ARCHIVE_PATH = os.path.join(ROOT_DIR, "data", "journal", "live_m15_history.csv")
+DEFAULT_ML_AUTO_LEARN_STATE_PATH = os.path.join(ROOT_DIR, "data", "journal", "ml_auto_learn_state.json")
+_AUTO_LEARN_LOCK = threading.Lock()
 
 FEATURE_VI_LABELS = {
     "ret_1": "Biến động 1 nến M15",
@@ -698,7 +702,7 @@ def compute_ml_forward_stats(ledger_path: str = DEFAULT_FORWARD_LEDGER_PATH) -> 
                     rec = json.loads(s)
                 except json.JSONDecodeError:
                     continue
-                if rec.get("event_type") != "FORWARD_CLOSE":
+                if rec.get("event_type") not in ("PAPER_CLOSED", "FORWARD_CLOSE"):
                     continue
                 if str(rec.get("strategy", "")).upper() != "ML_SIGNAL":
                     continue
@@ -718,6 +722,118 @@ def compute_ml_forward_stats(ledger_path: str = DEFAULT_FORWARD_LEDGER_PATH) -> 
     return stats
 
 
+def _to_utc_ohlc_df(frame: pd.DataFrame) -> pd.DataFrame:
+    """Chuẩn hóa DataFrame OHLC và ép DatetimeIndex về UTC thống nhất."""
+    df = normalize_ohlc(frame)
+    if df.index.tz is None:
+        df.index = df.index.tz_localize("UTC")
+    else:
+        df.index = df.index.tz_convert("UTC")
+    return df[~df.index.duplicated(keep="last")].sort_index()
+
+
+def load_live_bars_archive(archive_path: str = DEFAULT_LIVE_BARS_ARCHIVE_PATH) -> pd.DataFrame:
+    """Đọc kho nến M15 Live tích lũy (UTC)."""
+    if not archive_path or not os.path.exists(archive_path):
+        return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
+    try:
+        raw = pd.read_csv(archive_path)
+    except Exception:
+        return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
+    if len(raw) == 0:
+        return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
+    time_col = next((c for c in ("timestamp", "open_time", "time") if c in raw.columns), None)
+    if time_col is not None:
+        raw[time_col] = pd.to_datetime(raw[time_col], utc=True, errors="coerce")
+        raw = raw.dropna(subset=[time_col])
+    if len(raw) == 0:
+        return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
+    return _to_utc_ohlc_df(raw)
+
+
+def append_live_bars_archive(
+    live_frame: pd.DataFrame | None,
+    archive_path: str = DEFAULT_LIVE_BARS_ARCHIVE_PATH,
+    max_rows: int = 8000,
+    drop_last_incomplete: bool = True,
+) -> dict[str, Any]:
+    """Tích lũy các cây nến M15 đã đóng từ TradingView/Live vào bộ nhớ dài hạn để học liên tục."""
+    if live_frame is None or len(live_frame) == 0 or not archive_path:
+        existing = load_live_bars_archive(archive_path) if archive_path else pd.DataFrame()
+        return {
+            "total_bars": int(len(existing)),
+            "added_bars": 0,
+            "last_bar": existing.index[-1].isoformat() if len(existing) else None,
+        }
+
+    norm = _to_utc_ohlc_df(live_frame)
+    closed_df = norm.iloc[:-1] if (drop_last_incomplete and len(norm) > 60) else norm
+    existing = load_live_bars_archive(archive_path)
+    prev_len = len(existing)
+    if len(existing) > 0:
+        combined = pd.concat([existing, closed_df], axis=0)
+        combined = combined[~combined.index.duplicated(keep="last")].sort_index()
+    else:
+        combined = closed_df
+
+    if max_rows > 0 and len(combined) > int(max_rows):
+        combined = combined.iloc[-int(max_rows) :]
+
+    added_bars = max(0, len(combined) - prev_len)
+    if added_bars > 0 or not os.path.exists(archive_path):
+        os.makedirs(os.path.dirname(archive_path), exist_ok=True)
+        out_df = combined[["open", "high", "low", "close", "volume"]].copy()
+        out_df.insert(0, "timestamp", combined.index.strftime("%Y-%m-%dT%H:%M:%SZ"))
+        tmp_path = f"{archive_path}.tmp"
+        out_df.to_csv(tmp_path, index=False)
+        os.replace(tmp_path, archive_path)
+
+    return {
+        "total_bars": int(len(combined)),
+        "added_bars": int(added_bars),
+        "last_bar": combined.index[-1].isoformat() if len(combined) else None,
+    }
+
+
+def _load_forward_trade_lessons(ledger_path: str | None) -> list[dict[str, Any]]:
+    """Đọc các lệnh ML_SIGNAL đã chốt lời/lỗ thực tế trong sổ Forward Paper làm bài học phản hồi."""
+    if not ledger_path or not os.path.exists(ledger_path):
+        return []
+    lessons: list[dict[str, Any]] = []
+    try:
+        with open(ledger_path, "r", encoding="utf-8") as f:
+            for line in f:
+                s = line.strip()
+                if not s:
+                    continue
+                try:
+                    rec = json.loads(s)
+                except json.JSONDecodeError:
+                    continue
+                if rec.get("event_type") not in ("PAPER_CLOSED", "FORWARD_CLOSE"):
+                    continue
+                if str(rec.get("strategy", "")).upper() != "ML_SIGNAL":
+                    continue
+                ts_raw = rec.get("signal_time") or rec.get("closed_bar_time") or rec.get("timestamp")
+                side = str(rec.get("side", "")).upper()
+                if not ts_raw or side not in ("BUY", "SELL"):
+                    continue
+                ts_val = pd.to_datetime(ts_raw, utc=True, errors="coerce")
+                if pd.isna(ts_val):
+                    continue
+                r_raw = float(rec.get("r_multiple", 0.0) or 0.0)
+                lessons.append(
+                    {
+                        "timestamp": ts_val.floor("15min"),
+                        "side": side,
+                        "r_multiple": float(np.clip(r_raw, -2.5, 4.0)),
+                    }
+                )
+    except OSError:
+        return []
+    return lessons
+
+
 def retrain_live_ml_signal_bundle(
     live_frame: pd.DataFrame | None = None,
     csv_path: str = DEFAULT_GOLD_CSV,
@@ -725,20 +841,41 @@ def retrain_live_ml_signal_bundle(
     log_path: str = DEFAULT_ML_LEARNING_LOG_PATH,
     source_label: str = "TV_FX_IDC",
     alpha: float = 2000.0,
+    trigger: str = "MANUAL",
+    ledger_path: str | None = None,
+    archive_path: str | None = None,
 ) -> dict[str, Any]:
-    """Tự học bổ sung trên CSV gốc + nến Live mới với kiểm định Walk-Forward (purge > 96 nến) chống học vẹt."""
+    """Tự học bổ sung trên CSV gốc + kho nến Live tích lũy + phản hồi Forward Paper (purge > 96 nến)."""
+    use_default_live_files = bool(save_path == DEFAULT_ADAPTED_ML_SIGNAL_PATH)
+    eff_archive = DEFAULT_LIVE_BARS_ARCHIVE_PATH if (archive_path is None and use_default_live_files) else archive_path
+    eff_ledger = DEFAULT_FORWARD_LEDGER_PATH if (ledger_path is None and use_default_live_files) else ledger_path
+
     frames: list[pd.DataFrame] = []
     base_bars = 0
     live_bars = 0
+    archive_bars = 0
+    closed_live: pd.DataFrame | None = None
+
     if csv_path and os.path.exists(csv_path):
-        base_df = _load_default_csv_df(csv_path)
+        base_df = _to_utc_ohlc_df(_load_default_csv_df(csv_path))
         base_bars = len(base_df)
         frames.append(base_df)
+
     if live_frame is not None and len(live_frame) > 20:
-        norm_live = normalize_ohlc(live_frame)
+        norm_live = _to_utc_ohlc_df(live_frame)
         # Bỏ cây nến cuối đang chạy dở để giữ nhân quả
         closed_live = norm_live.iloc[:-1] if len(norm_live) > 60 else norm_live
         live_bars = len(closed_live)
+
+    if eff_archive:
+        if closed_live is not None and len(closed_live) > 0:
+            append_live_bars_archive(closed_live, archive_path=eff_archive, drop_last_incomplete=False)
+        arch_df = load_live_bars_archive(eff_archive)
+        if len(arch_df) > 0:
+            archive_bars = len(arch_df)
+            frames.append(arch_df)
+
+    if closed_live is not None and len(closed_live) > 0:
         frames.append(closed_live)
 
     if not frames:
@@ -761,8 +898,9 @@ def retrain_live_ml_signal_bundle(
     # Tách tập kiểm định Walk-Forward mới nhất, ưu tiên phần Live nếu đủ dày + giữ purge > max_hold=96
     purge_gap_bars = 100
     val_count = min(max(int(len(usable_idx) * 0.08), 120), 600)
-    if live_bars >= 400:
-        val_count = min(max(live_bars // 4, 120), 360)
+    effective_live_bars = max(live_bars, archive_bars)
+    if effective_live_bars >= 400:
+        val_count = min(max(effective_live_bars // 4, 120), 360)
     oos_start_pos = usable_idx[-val_count]
     oos_start_ts = feat_df.index[oos_start_pos]
     train_end_cutoff_pos = max(0, oos_start_pos - purge_gap_bars)
@@ -775,13 +913,32 @@ def retrain_live_ml_signal_bundle(
         raise ValueError(f"Tập train sau khi purge không đủ mẫu ({int(train_mask.sum())})")
 
     X_train = feat_df.loc[train_mask, ML_SIGNAL_FEATURES].to_numpy(dtype=float)
-    yb_train = r_buy[train_mask]
-    ys_train = r_sell[train_mask]
+    yb_train = r_buy[train_mask].copy()
+    ys_train = r_sell[train_mask].copy()
+
+    # Trọng số ưu tiên nhịp thị trường gần đây (1.0 -> 1.8) + bài học từ lệnh Forward Paper thực tế
+    sample_weights = np.linspace(1.0, 1.8, len(X_train), dtype=float)
+    lessons_applied = 0
+    if eff_ledger:
+        lessons = _load_forward_trade_lessons(eff_ledger)
+        if lessons:
+            train_index_utc = feat_df.index[train_mask].tz_convert("UTC")
+            pos_lookup = {ts.floor("15min"): pos for pos, ts in enumerate(train_index_utc)}
+            for lesson in lessons:
+                pos = pos_lookup.get(lesson["timestamp"])
+                if pos is None:
+                    continue
+                if lesson["side"] == "BUY":
+                    yb_train[pos] = 0.5 * float(yb_train[pos]) + 0.5 * lesson["r_multiple"]
+                else:
+                    ys_train[pos] = 0.5 * float(ys_train[pos]) + 0.5 * lesson["r_multiple"]
+                sample_weights[pos] = max(float(sample_weights[pos]), 2.5)
+                lessons_applied += 1
 
     buy_reg = Pipeline([("scaler", StandardScaler()), ("ridge", Ridge(alpha=float(alpha)))])
     sell_reg = Pipeline([("scaler", StandardScaler()), ("ridge", Ridge(alpha=float(alpha)))])
-    buy_reg.fit(X_train, yb_train)
-    sell_reg.fit(X_train, ys_train)
+    buy_reg.fit(X_train, yb_train, ridge__sample_weight=sample_weights)
+    sell_reg.fit(X_train, ys_train, ridge__sample_weight=sample_weights)
 
     X_oos = feat_df.loc[oos_mask, ML_SIGNAL_FEATURES].to_numpy(dtype=float)
     pred_b = buy_reg.predict(X_oos)
@@ -816,6 +973,8 @@ def retrain_live_ml_signal_bundle(
         "oos_signal_expectancy_r": oos_expectancy_r,
         "base_bars": base_bars,
         "live_bars_merged": live_bars,
+        "archive_bars": archive_bars,
+        "forward_lessons_applied": lessons_applied,
         "last_bar_learned": merged.index[-1].isoformat(),
     }
 
@@ -846,12 +1005,16 @@ def retrain_live_ml_signal_bundle(
             "bundle": bundle,
         }
 
+    trig_clean = str(trigger or "MANUAL").strip().upper()
     log_entry = {
         "trained_at": trained_at,
         "source": source_label,
+        "trigger": trig_clean,
         "approved": approved,
         "train_rows": metrics["train_rows"],
         "live_bars_merged": live_bars,
+        "archive_bars": archive_bars,
+        "forward_lessons_applied": lessons_applied,
         "oos_rows": metrics["oos_rows"],
         "oos_buy_corr": metrics["oos_buy_corr"],
         "oos_sell_corr": metrics["oos_sell_corr"],
@@ -869,7 +1032,7 @@ def retrain_live_ml_signal_bundle(
         "approved": approved,
         "saved": bool(approved and save_path),
         "reason": (
-            f"Đã tự học xong trên {metrics['train_rows']:,} mẫu (+{live_bars} nến Live) | OOS Corr BUY={metrics['oos_buy_corr']}, SELL={metrics['oos_sell_corr']}."
+            f"Đã tự học ({trig_clean}) trên {metrics['train_rows']:,} mẫu (+{live_bars} nến Live, {lessons_applied} bài học Forward) | OOS Corr BUY={metrics['oos_buy_corr']}, SELL={metrics['oos_sell_corr']}."
             if approved
             else "Tạm giữ nguyên model cũ do bản thử chưa vượt kiểm định tương quan OOS > 0."
         ),
@@ -877,3 +1040,217 @@ def retrain_live_ml_signal_bundle(
         "metrics": metrics,
         "bundle": bundle,
     }
+
+
+def _default_auto_learn_state() -> dict[str, Any]:
+    return {
+        "enabled": True,
+        "interval_minutes": 60,
+        "min_new_bars": 4,
+        "last_run_at": None,
+        "last_learned_bar": None,
+        "last_archive_bars": 0,
+        "last_lessons_applied": 0,
+        "last_forward_total": 0,
+        "last_approved": None,
+        "last_reason": None,
+        "runs_count": 0,
+    }
+
+
+def _write_auto_learn_state(state: dict[str, Any], state_path: str) -> None:
+    os.makedirs(os.path.dirname(state_path), exist_ok=True)
+    tmp = f"{state_path}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, state_path)
+
+
+def get_ml_auto_learn_state(
+    state_path: str = DEFAULT_ML_AUTO_LEARN_STATE_PATH,
+    archive_path: str | None = DEFAULT_LIVE_BARS_ARCHIVE_PATH,
+) -> dict[str, Any]:
+    """Đọc trạng thái & lịch trình Tự Học Liên Tục của mô hình ML."""
+    state = _default_auto_learn_state()
+    if state_path and os.path.exists(state_path):
+        try:
+            with open(state_path, "r", encoding="utf-8") as f:
+                saved = json.load(f)
+            if isinstance(saved, dict):
+                state.update(saved)
+        except Exception:
+            pass
+
+    state["enabled"] = bool(state.get("enabled", True))
+    state["interval_minutes"] = max(15, min(1440, int(state.get("interval_minutes", 60) or 60)))
+    state["min_new_bars"] = max(1, min(96, int(state.get("min_new_bars", 4) or 4)))
+
+    if archive_path and os.path.exists(archive_path):
+        try:
+            with open(archive_path, "r", encoding="utf-8") as f:
+                row_count = sum(1 for _ in f) - 1
+            state["archive_bars"] = max(0, row_count)
+        except OSError:
+            state["archive_bars"] = int(state.get("last_archive_bars", 0) or 0)
+    else:
+        state["archive_bars"] = int(state.get("last_archive_bars", 0) or 0)
+
+    next_run_at = None
+    seconds_until_next = 0
+    if state["enabled"] and state.get("last_run_at"):
+        try:
+            last_dt = pd.to_datetime(state["last_run_at"], utc=True)
+            next_dt = last_dt + timedelta(minutes=state["interval_minutes"])
+            next_run_at = next_dt.isoformat()
+            seconds_until_next = max(0, int((next_dt - datetime.now(timezone.utc)).total_seconds()))
+        except Exception:
+            next_run_at = None
+            seconds_until_next = 0
+    state["next_run_at"] = next_run_at
+    state["seconds_until_next"] = seconds_until_next
+    return state
+
+
+def save_ml_auto_learn_config(
+    enabled: bool | None = None,
+    interval_minutes: int | None = None,
+    min_new_bars: int | None = None,
+    state_path: str = DEFAULT_ML_AUTO_LEARN_STATE_PATH,
+    archive_path: str | None = DEFAULT_LIVE_BARS_ARCHIVE_PATH,
+) -> dict[str, Any]:
+    """Lưu cấu hình BẬT/TẮT và chu kỳ phút của chế độ Tự Học Liên Tục."""
+    state = get_ml_auto_learn_state(state_path=state_path, archive_path=None)
+    if enabled is not None:
+        state["enabled"] = bool(enabled)
+    if interval_minutes is not None:
+        state["interval_minutes"] = max(15, min(1440, int(interval_minutes)))
+    if min_new_bars is not None:
+        state["min_new_bars"] = max(1, min(96, int(min_new_bars)))
+    state.pop("archive_bars", None)
+    state.pop("next_run_at", None)
+    state.pop("seconds_until_next", None)
+    _write_auto_learn_state(state, state_path)
+    return get_ml_auto_learn_state(state_path=state_path, archive_path=archive_path)
+
+
+def maybe_run_continuous_ml_learning(
+    live_frame: pd.DataFrame | None = None,
+    source_label: str = "TV_FX_IDC",
+    force: bool = False,
+    state_path: str = DEFAULT_ML_AUTO_LEARN_STATE_PATH,
+    csv_path: str = DEFAULT_GOLD_CSV,
+    save_path: str = DEFAULT_ADAPTED_ML_SIGNAL_PATH,
+    log_path: str = DEFAULT_ML_LEARNING_LOG_PATH,
+    archive_path: str = DEFAULT_LIVE_BARS_ARCHIVE_PATH,
+    ledger_path: str = DEFAULT_FORWARD_LEDGER_PATH,
+) -> dict[str, Any]:
+    """Tích lũy nến Live và tự động chạy Walk-Forward retrain khi đến chu kỳ + có đủ nến mới."""
+    if live_frame is not None and len(live_frame) > 20 and archive_path:
+        try:
+            append_live_bars_archive(live_frame, archive_path=archive_path, drop_last_incomplete=True)
+        except Exception:
+            pass
+
+    if not _AUTO_LEARN_LOCK.acquire(blocking=False):
+        return {
+            "ok": True,
+            "triggered": False,
+            "skipped": True,
+            "reason": "Đang có tiến trình Tự Học ML chạy song song.",
+            "state": get_ml_auto_learn_state(state_path=state_path, archive_path=archive_path),
+        }
+
+    try:
+        state = get_ml_auto_learn_state(state_path=state_path, archive_path=archive_path)
+        if not force and not state["enabled"]:
+            return {
+                "ok": True,
+                "triggered": False,
+                "skipped": True,
+                "reason": "Chế độ Tự Học Liên Tục đang TẮT.",
+                "state": state,
+            }
+
+        now_utc = datetime.now(timezone.utc)
+        if not force and state.get("last_run_at"):
+            try:
+                last_dt = pd.to_datetime(state["last_run_at"], utc=True)
+                elapsed_sec = (now_utc - last_dt).total_seconds()
+                need_sec = float(state["interval_minutes"]) * 60.0
+                if elapsed_sec < need_sec:
+                    return {
+                        "ok": True,
+                        "triggered": False,
+                        "skipped": True,
+                        "reason": f"Chưa tới chu kỳ tiếp theo ({int(need_sec - elapsed_sec)}s nữa).",
+                        "state": state,
+                    }
+            except Exception:
+                pass
+
+        eff_live = live_frame
+        if eff_live is None and save_path == DEFAULT_ADAPTED_ML_SIGNAL_PATH:
+            try:
+                from collector.gold_realtime_feed import fetch_live_gold_m15
+
+                eff_live, fetched_label = fetch_live_gold_m15(source=source_label, limit=1200)
+                source_label = fetched_label
+            except Exception:
+                eff_live = None
+
+        fwd_stats = compute_ml_forward_stats(ledger_path=ledger_path) if ledger_path else {"total": 0}
+        if not force and state.get("last_learned_bar") and eff_live is not None and len(eff_live) > 20:
+            try:
+                norm_live = _to_utc_ohlc_df(eff_live)
+                closed_live = norm_live.iloc[:-1] if len(norm_live) > 60 else norm_live
+                last_bar_dt = pd.to_datetime(state["last_learned_bar"], utc=True)
+                new_bars_count = int((closed_live.index > last_bar_dt).sum())
+                new_lessons = int(fwd_stats.get("total", 0) or 0) - int(state.get("last_forward_total", 0) or 0)
+                if new_bars_count < int(state["min_new_bars"]) and new_lessons <= 0:
+                    return {
+                        "ok": True,
+                        "triggered": False,
+                        "skipped": True,
+                        "reason": f"Mới có {new_bars_count} nến M15 mới (< {state['min_new_bars']}) và chưa có lệnh đóng mới.",
+                        "state": state,
+                    }
+            except Exception:
+                pass
+
+        res = retrain_live_ml_signal_bundle(
+            live_frame=eff_live,
+            csv_path=csv_path,
+            save_path=save_path,
+            log_path=log_path,
+            source_label=source_label,
+            trigger="MANUAL" if force else "AUTO",
+            ledger_path=ledger_path,
+            archive_path=archive_path,
+        )
+        new_state = {
+            "enabled": state["enabled"],
+            "interval_minutes": state["interval_minutes"],
+            "min_new_bars": state["min_new_bars"],
+            "last_run_at": now_utc.isoformat(),
+            "last_learned_bar": res["metrics"]["last_bar_learned"],
+            "last_archive_bars": res["metrics"].get("archive_bars", 0),
+            "last_lessons_applied": res["metrics"].get("forward_lessons_applied", 0),
+            "last_forward_total": int(fwd_stats.get("total", 0) or 0),
+            "last_approved": bool(res["approved"]),
+            "last_reason": str(res["reason"]),
+            "runs_count": int(state.get("runs_count", 0) or 0) + 1,
+        }
+        _write_auto_learn_state(new_state, state_path)
+        return {
+            "ok": True,
+            "triggered": True,
+            "skipped": False,
+            "approved": res["approved"],
+            "saved": res["saved"],
+            "reason": res["reason"],
+            "log_entry": res["log_entry"],
+            "metrics": res["metrics"],
+            "state": get_ml_auto_learn_state(state_path=state_path, archive_path=archive_path),
+        }
+    finally:
+        _AUTO_LEARN_LOCK.release()

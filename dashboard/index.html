@@ -999,7 +999,14 @@
               <span>Phân Tích &amp; Tự Học ML (34F)</span>
               <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
                 <span id="mlActionBadge" class="pill">WAIT</span>
-                <button class="primary" id="retrainMlBtn" title="Cho bot ML tự học cập nhật trên dữ liệu CSV + nến Live mới nhất (kiểm định Walk-Forward chống học vẹt)">Tự Học Live</button>
+                <button id="autoLearnToggleBtn" class="primary" title="Bật hoặc tắt chế độ tự động tích lũy nến Live TradingView &amp; tự học lại định kỳ trên server">Tự Học Liên Tục: BẬT</button>
+                <select id="autoLearnIntervalSelect" title="Chu kỳ tự động học lại khi có đủ nến M15 mới" style="padding:4px 7px; font-size:0.78rem;">
+                  <option value="15">15p</option>
+                  <option value="30">30p</option>
+                  <option value="60" selected>1h</option>
+                  <option value="240">4h</option>
+                </select>
+                <button class="primary" id="retrainMlBtn" title="Cho bot ML tự học cập nhật ngay trên CSV + kho nến Live + bài học Forward">Học Ngay</button>
               </div>
             </h2>
 
@@ -2253,7 +2260,23 @@
         const drvBody = document.getElementById('mlDriversBody');
         const metaEl = document.getElementById('mlLearningMeta');
         const histEl = document.getElementById('mlHistoryList');
+        const autoBtn = document.getElementById('autoLearnToggleBtn');
+        const autoSel = document.getElementById('autoLearnIntervalSelect');
         if (!badge || !drvBody) return;
+
+        const autoSt = ml.auto_learn_state || {};
+        if (autoBtn) {
+          const isAutoOn = autoSt.enabled !== false;
+          autoBtn.dataset.enabled = isAutoOn ? '1' : '0';
+          autoBtn.textContent = isAutoOn ? 'Tự Học Liên Tục: BẬT' : 'Tự Học Liên Tục: TẮT';
+          autoBtn.className = isAutoOn ? 'primary' : '';
+        }
+        if (autoSel && autoSt.interval_minutes) {
+          const ivStr = String(autoSt.interval_minutes);
+          if ([...autoSel.options].some((o) => o.value === ivStr)) {
+            autoSel.value = ivStr;
+          }
+        }
 
         if (ml.error || ml.ml_pred_r_buy === undefined) {
           badge.textContent = 'N/A';
@@ -2323,9 +2346,19 @@
         const sigM = ml.ml_signal_metrics || {};
         const fwd = ml.ml_forward_stats || {};
         const trainedVn = ml.signal_trained_at ? formatVnTime(ml.signal_trained_at) + ' VN' : 'Chưa rõ';
+        const archBars = Number(autoSt.archive_bars ?? sigM.archive_bars ?? 0);
+        const autoEnabled = autoSt.enabled !== false;
+        const autoIv = Number(autoSt.interval_minutes || 60);
+        const secLeft = Number(autoSt.seconds_until_next || 0);
+        const nextTxt = !autoEnabled
+          ? 'Đang TẮT'
+          : (secLeft > 0 ? `chu kỳ tới sau ~${Math.max(1, Math.ceil(secLeft / 60))}p` : 'sẵn sàng học khi đóng đủ nến mới');
+        const ivLabel = autoIv >= 60 && autoIv % 60 === 0 ? `${autoIv / 60}h` : `${autoIv}p`;
         if (metaEl) {
           metaEl.innerHTML =
             `<strong>Model ${escapeHtml(ml.signal_model_version || 'ML_V1')}</strong> • Học lần cuối: ${escapeHtml(trainedVn)}<br/>` +
+            `Tự học liên tục: <strong class="${autoEnabled ? 'positive' : 'negative'}">${autoEnabled ? 'BẬT (' + ivLabel + ')' : 'TẮT'}</strong> (${escapeHtml(nextTxt)}) • ` +
+            `Kho nhớ Live: <strong>${archBars.toLocaleString()}</strong> nến M15<br/>` +
             `Tập học: <strong>${Number(sigM.train_rows || 0).toLocaleString()}</strong> mẫu (Purge &lt; ${escapeHtml(sigM.purge_cutoff || '--')}) • ` +
             `OOS Corr: BUY <strong>${sigM.oos_buy_corr ?? '--'}</strong> / SELL <strong>${sigM.oos_sell_corr ?? '--'}</strong><br/>` +
             `Forward thực tế ML: <strong>${fwd.wins ?? 0}W / ${fwd.losses ?? 0}L</strong> (${fwd.win_rate ?? 0}%, Net ${Number(fwd.net_r || 0) >= 0 ? '+' : ''}${Number(fwd.net_r || 0).toFixed(2)}R)`;
@@ -2334,11 +2367,13 @@
         const hist = ml.learning_history || [];
         if (histEl) {
           if (!hist.length) {
-            histEl.innerHTML = '<span class="muted">Chưa có phiên "Tự Học Live" thủ công nào — bấm "Tự Học Live" để cập nhật thêm nến TradingView 2026.</span>';
+            histEl.innerHTML = '<span class="muted">Đang bật Tự Học Liên Tục trên server — hệ thống sẽ tự tích lũy nến M15 mới &amp; cập nhật định kỳ hoặc bấm "Học Ngay".</span>';
           } else {
-            histEl.innerHTML = hist.slice(0, 3).map((h) => {
+            histEl.innerHTML = hist.slice(0, 4).map((h) => {
               const st = h.approved ? '<span class="positive">ĐẠT OOS</span>' : '<span class="negative">GIỮ CŨ</span>';
-              return `<div>• ${escapeHtml(formatVnTime(h.trained_at))} VN: +${h.live_bars_merged} nến live (${Number(h.train_rows || 0).toLocaleString()} mẫu) • Corr B=${h.oos_buy_corr}/S=${h.oos_sell_corr} → ${st}</div>`;
+              const trig = String(h.trigger || 'MANUAL').toUpperCase() === 'AUTO' ? '[TỰ ĐỘNG]' : '[TAY]';
+              const lessonTxt = Number(h.forward_lessons_applied || 0) > 0 ? ` • ${h.forward_lessons_applied} bài học Forward` : '';
+              return `<div>• ${trig} ${escapeHtml(formatVnTime(h.trained_at))} VN: +${h.live_bars_merged} nến (${Number(h.train_rows || 0).toLocaleString()} mẫu${lessonTxt}) • Corr B=${h.oos_buy_corr}/S=${h.oos_sell_corr} → ${st}</div>`;
             }).join('');
           }
         }
@@ -3155,8 +3190,12 @@
           const entered = window.prompt(promptMsg || 'Server đang bật DASHBOARD_API_TOKEN. Nhập token:');
           if (entered) {
             token = entered.trim();
-            sessionStorage.setItem('gold_dashboard_api_token', token);
             res = await doPost(token);
+            if (res.status === 401) {
+              sessionStorage.removeItem('gold_dashboard_api_token');
+            } else {
+              sessionStorage.setItem('gold_dashboard_api_token', token);
+            }
           }
         }
         return res;
@@ -3204,6 +3243,53 @@
         } finally {
           btn.disabled = false;
         }
+      });
+
+      async function saveAutoLearnSettings(patch) {
+        const stEl = document.getElementById('mlRetrainStatus');
+        const autoBtn = document.getElementById('autoLearnToggleBtn');
+        const autoSel = document.getElementById('autoLearnIntervalSelect');
+        if (autoBtn) autoBtn.disabled = true;
+        if (autoSel) autoSel.disabled = true;
+        try {
+          const res = await postJsonWithOptionalToken(
+            '/api/gold/ml_auto_config',
+            patch,
+            'Server đang bật DASHBOARD_API_TOKEN (lấy trong Render -> Environment). Nhập token để đổi cấu hình Tự Học Liên Tục:'
+          );
+          const out = await res.json().catch(() => ({}));
+          if (!res.ok || !out.ok) throw new Error(out.error || `HTTP ${res.status}`);
+          const st = out.auto_learn_state || {};
+          if (latestChartData && latestChartData.ml_forecast) {
+            latestChartData.ml_forecast.auto_learn_state = st;
+            renderMlAnalysisPanel(latestChartData);
+          }
+          if (stEl) {
+            stEl.className = st.enabled ? 'positive' : 'neutral';
+            stEl.textContent = st.enabled
+              ? `Đã BẬT Tự Học Liên Tục (mỗi ${st.interval_minutes} phút khi có đủ nến M15 mới).`
+              : 'Đã TẮT Tự Học Liên Tục (chỉ học khi bấm "Học Ngay").';
+          }
+        } catch (err) {
+          if (stEl) {
+            stEl.className = 'negative';
+            stEl.textContent = 'Lỗi cấu hình Tự Học Liên Tục: ' + err.message;
+          }
+        } finally {
+          if (autoBtn) autoBtn.disabled = false;
+          if (autoSel) autoSel.disabled = false;
+        }
+      }
+
+      document.getElementById('autoLearnToggleBtn')?.addEventListener('click', () => {
+        const btn = document.getElementById('autoLearnToggleBtn');
+        const nextEnabled = btn?.dataset.enabled !== '1';
+        saveAutoLearnSettings({ enabled: nextEnabled });
+      });
+
+      document.getElementById('autoLearnIntervalSelect')?.addEventListener('change', (e) => {
+        const mins = Number(e.currentTarget.value || 60);
+        saveAutoLearnSettings({ interval_minutes: mins });
       });
 
       function setTgUiStatus(msg, toneClass = 'muted') {

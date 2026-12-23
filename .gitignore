@@ -18,6 +18,7 @@ nul
 
 # Runtime trade journals & forward-test ledgers (never push live logs to GitHub)
 data/journal/*.jsonl
+data/journal/*.json
 data/journal/*.csv
 data/journal/*.joblib
 data/cache/
