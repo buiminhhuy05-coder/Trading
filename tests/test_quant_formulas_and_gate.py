@@ -660,12 +660,11 @@ def test_embedded_worker_config_default_and_dashboard_forward_panel(monkeypatch)
         "runForwardTickBtn",
         "renderForwardSummary",
         "/api/gold/alert_tick",
-        "mt5OrderTypeSelect",
-        "mt5PendingPriceInput",
-        "mt5SyncTrailBtn",
-        "/api/gold/mt5_sync_trailing",
+        "dailyConsecLossTxt",
     ):
         assert token in html
+    for removed in ("mt5OrderTypeSelect", "mt5PendingPriceInput", "mt5BuyBtn", "mt5SyncTrailBtn"):
+        assert removed not in html
     # Thứ bậc tiêu đề chuẩn: có h1, h2 và không nhảy cóc xuống h3..h6
     assert "<h1>" in html and "<h2>" in html
     assert re.search(r"<h[3-6]\b", html, flags=re.IGNORECASE) is None
@@ -961,6 +960,12 @@ def test_chart_indicators_causal_and_telegram_test_endpoint(monkeypatch):
         "testTelegramBtn",
         "testWebNotifyBtn",
         "/api/gold/telegram/test",
+        "playAlertChime",
+        "fastPollLiveBar",
+        "/api/gold/live_bar",
+    ):
+        assert token in html
+    for removed in (
         "indEmaChk",
         "indBbChk",
         "indRsiChk",
@@ -970,11 +975,8 @@ def test_chart_indicators_causal_and_telegram_test_endpoint(monkeypatch):
         "runCustomIndBtn",
         "exportPineBtn",
         "buildPineScriptV5",
-        "playAlertChime",
-        "fastPollLiveBar",
-        "/api/gold/live_bar",
     ):
-        assert token in html
+        assert removed not in html
     assert "<h1>" in html and "<h2>" in html
     assert re.search(r"<h[3-6]\b", html, flags=re.IGNORECASE) is None
 
@@ -1094,9 +1096,6 @@ def test_continuous_buy_sell_signal_display_sequence():
     with open(index_path, "r", encoding="utf-8") as f:
         html = f.read()
     for token in (
-        "testSignalLoopBtn",
-        "stepTestSignalLoop",
-        "stopTestSignalLoop",
         "renderTradesTable",
         "parseUtcMs",
         "sortNewestFirst",
@@ -1112,6 +1111,8 @@ def test_continuous_buy_sell_signal_display_sequence():
         "applyUiModulePrefs",
     ):
         assert token in html
+    for removed in ("testSignalLoopBtn", "stepTestSignalLoop", "stopTestSignalLoop", "ops-hourly", "tv.js"):
+        assert removed not in html
     assert re.search(r"<h[3-6]\b", html, flags=re.IGNORECASE) is None
 
 
